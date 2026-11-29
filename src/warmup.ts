@@ -1,4 +1,6 @@
 import { spawn } from "child_process";
+import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import { AccountStore } from "./accountStore";
@@ -37,6 +39,21 @@ export class WarmupService {
     return getAccountConfigDir(this.context, id);
   }
 
+  /**
+   * Say Hi must not run in the workspace folder: `claude -p` would load that project's
+   * `.claude/` hooks and MCP servers under every saved account. An empty folder in the
+   * extension's own storage (or the temp dir) has none.
+   */
+  private neutralCwd(): string {
+    try {
+      const dir = path.join(this.context.globalStorageUri.fsPath, "say-hi-cwd");
+      fs.mkdirSync(dir, { recursive: true });
+      return dir;
+    } catch {
+      return os.tmpdir();
+    }
+  }
+
   async sayHi(id: string): Promise<WarmupResult> {
     const profile = this.store.get(id);
     if (!profile) {
@@ -70,9 +87,10 @@ export class WarmupService {
 
     // Write the newest generation into the isolated dir, then let Claude Code own
     // the login while it runs: it refreshes under its lock in that same directory.
-    this.profileActivity?.markPending(id);
+    const releasePending = this.profileActivity?.markPending(id);
     const prepared = await this.sync.prepareHomeDir(id);
     if (!prepared.ok) {
+      releasePending?.();
       return {
         ok: false,
         message: prepared.deferred
@@ -109,11 +127,12 @@ export class WarmupService {
         "*",
       ],
       { CLAUDE_CONFIG_DIR: this.getProfileConfigDir(id) },
-      vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? process.cwd(),
+      this.neutralCwd(),
       timeoutMs
     );
 
     await this.sync.importHomeDir(id);
+    releasePending?.();
 
     if (result.timedOut) {
       return {
@@ -144,11 +163,19 @@ function runClaude(
   timeoutMs: number
 ): Promise<RunResult> {
   return new Promise((resolve) => {
-    const child = spawn(...buildSpawnArgs(command, args), {
+    let spawnArgs: [string, string[]];
+    try {
+      spawnArgs = buildSpawnArgs(command, args);
+    } catch (e) {
+      resolve({ code: -1, signal: null, stdout: "", stderr: (e as Error).message, timedOut: false });
+      return;
+    }
+    const child = spawn(...spawnArgs, {
       cwd,
       env: { ...process.env, ...extraEnv },
       shell: false,
       windowsHide: true,
+      windowsVerbatimArguments: process.platform === "win32" && spawnArgs[0] === "cmd.exe",
     });
 
     let stdout = "";
@@ -177,17 +204,23 @@ function runClaude(
   });
 }
 
-function buildSpawnArgs(command: string, args: string[]): [string, string[]] {
-  if (process.platform !== "win32") {
-    return [command, args];
-  }
-
-  if (!isWindowsShellScript(command)) {
+/**
+ * How to launch `command` with `args`. A Windows `.cmd`/`.bat` file can only run through
+ * cmd.exe, which parses the line itself, so arguments are quoted for it and passed
+ * verbatim (Node's own quoting is not cmd's). Pure, so it is testable on any platform.
+ */
+export function buildSpawnArgs(
+  command: string,
+  args: string[],
+  platform: string = process.platform
+): [string, string[]] {
+  if (platform !== "win32" || !isWindowsShellScript(command)) {
     return [command, args];
   }
 
   const line = ["call", quoteCmdArg(command), ...args.map(quoteCmdArg)].join(" ");
-  return ["cmd.exe", ["/d", "/c", line]];
+  // /s strips exactly the outer quotes, so the inner ones stay as written.
+  return ["cmd.exe", ["/d", "/s", "/c", `"${line}"`]];
 }
 
 function isWindowsShellScript(command: string): boolean {
@@ -195,6 +228,14 @@ function isWindowsShellScript(command: string): boolean {
   return ext === ".cmd" || ext === ".bat";
 }
 
-function quoteCmdArg(arg: string): string {
-  return `"${arg.replace(/"/g, '\\"')}"`;
+/**
+ * cmd.exe quoting: inside "..." the characters & | < > ^ are literal, and only `%`
+ * (variable expansion) and `"` (ends the quote) are special, so those are refused,
+ * as are line breaks.
+ */
+export function quoteCmdArg(arg: string): string {
+  if (/["%\r\n]/.test(arg)) {
+    throw new Error("Refusing to run a command with a quote, percent sign or newline in it through cmd.exe.");
+  }
+  return `"${arg}"`;
 }

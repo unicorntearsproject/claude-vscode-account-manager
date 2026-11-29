@@ -17,3 +17,5 @@ scratch/**
 .claude/**
 docs/**
 *.vsix
+media/*-motion.mp4
+media/*-animation.gif

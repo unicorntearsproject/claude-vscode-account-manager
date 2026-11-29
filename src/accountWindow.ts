@@ -57,9 +57,10 @@ export class AccountWindowService {
       };
     }
 
-    this.profileActivity?.markPending(id);
+    const releasePending = this.profileActivity?.markPending(id);
     const prepared = await this.sync.prepareHomeDir(id);
     if (!prepared.ok) {
+      releasePending?.();
       return {
         ok: false,
         message: prepared.deferred
@@ -68,8 +69,13 @@ export class AccountWindowService {
       };
     }
 
-    await this.windows.handOverToNewWindow(id);
-    await vscode.commands.executeCommand("workbench.action.newWindow");
+    this.windows.handOverToNewWindow(id);
+    try {
+      await vscode.commands.executeCommand("workbench.action.newWindow");
+    } catch (e) {
+      releasePending?.(); // the window never opened: do not keep the account blocked
+      return { ok: false, message: `Could not open a new window: ${(e as Error).message}` };
+    }
     return { ok: true, message: `Opened a new window on "${profile.label}".` };
   }
 }

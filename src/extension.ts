@@ -29,10 +29,13 @@ import {
   createBackupZip,
   MIN_BACKUP_PASSWORD_LENGTH,
   readBackupZip,
+  writeBackupFile,
 } from "./backup";
 import { defaultProfileLabel, identityLabel, profileIdentity, sameIdentity } from "./identity";
-import { getAccountConfigDir } from "./isolatedConfig";
+import { cleanAccountDir } from "./configCleanup";
+import { getAccountConfigDir, isSafeProfileId } from "./isolatedConfig";
 import { LimitResetNotifier } from "./limitNotifier";
+import { SharedPolling, claimMarker } from "./pollLease";
 import { UsageHistory } from "./usageHistory";
 import { requiresProfileReauthorization, TokenRefresher } from "./oauth";
 import { ProfileActivityRegistry } from "./profileActivity";
@@ -65,17 +68,35 @@ export function activate(context: vscode.ExtensionContext): void {
   const homeDir = (id: string) => getAccountConfigDir(context, id);
   // First of all, and synchronously: this window's account must be in the environment
   // before Claude Code starts its first session.
-  const windows = new WindowAccount(context, credentials, (id) => store.get(id), homeDir);
+  const windows = new WindowAccount(
+    context,
+    credentials,
+    (id) => store.get(id),
+    homeDir,
+    (id) => profileActivity.isActive(id)
+  );
   windows.start();
   windowAccount = windows;
   context.subscriptions.push(windows);
   const sync = new CredentialSync(store, credentials, refresher, homeDir);
+  let warnedAboutWriteBack = false;
+  sync.onProblem = (message) => {
+    if (!warnedAboutWriteBack) {
+      warnedAboutWriteBack = true;
+      void vscode.window.showWarningMessage(message);
+    }
+  };
+  // The window's dir may hold a login that rotated elsewhere since it was last here.
+  if (windows.id) {
+    void sync.prepareHomeDir(windows.id);
+  }
   const switchService = new SwitchService(
     store,
     credentials,
     sync,
     (id) => profileActivity.isActive(id, { excludeSelf: true }),
-    windows
+    windows,
+    (id) => profileActivity.markPending(id)
   );
   const warmupService = new WarmupService(context, store, sync, profileActivity);
   const accountWindowService = new AccountWindowService(store, sync, windows, profileActivity);
@@ -93,7 +114,7 @@ export function activate(context: vscode.ExtensionContext): void {
   /** Requests to Anthropic run one at a time; this is the pause between them. */
   const applyRequestDelay = () =>
     anthropicQueue.setGap(
-      Math.max(0, config().get<number>("requestDelaySeconds", DEFAULT_REQUEST_DELAY_SECONDS)) * 1000
+      Math.min(60, Math.max(0, config().get<number>("requestDelaySeconds", DEFAULT_REQUEST_DELAY_SECONDS))) * 1000
     );
   applyRequestDelay();
   const getInterval = () =>
@@ -126,7 +147,10 @@ export function activate(context: vscode.ExtensionContext): void {
           }
         });
     },
-    (profileId) => void poller.pollOne(profileId, true).then(refreshUI)
+    // Not forced: a re-check must respect the 429 pause. It is retried by the notifier while still used up.
+    (profileId) => void poller.pollOne(profileId, false).catch(() => undefined).then(refreshUI),
+    // One toast per (account, limit, cycle) across all windows.
+    (key) => claimMarker(path.join(context.globalStorageUri.fsPath, "limit-notices"), key)
   );
 
   // The proposal the extension opens on its own when a limit of the active account runs
@@ -160,13 +184,13 @@ export function activate(context: vscode.ExtensionContext): void {
     if (currentUsageBusy || now < currentUsageBackoffUntil || throttled) {
       return;
     }
-    const creds = await credentials.readCurrent();
-    if (!creds) {
-      return;
-    }
-    currentUsageBusy = true;
+    currentUsageBusy = true; // before the first await, so a second call cannot start a second check
     viewProvider.setSessionBusy(true);
     try {
+      const creds = await credentials.readCurrent();
+      if (!creds) {
+        return;
+      }
       const result = await fetchUsage(creds);
       currentUsageAt = Date.now();
       if (result.retryAfter) {
@@ -230,6 +254,35 @@ export function activate(context: vscode.ExtensionContext): void {
   // macOS) on every token rotation and on /login. Import each new generation right
   // away instead of waiting for the next usage poll, so the saved profile never keeps
   // an already spent refresh token.
+  // The same login can sit in several config dirs (this window's, the shared one used by
+  // terminals). Claude Code rotates the single-use refresh token in whichever it runs
+  // in, so the newest generation is written to every copy.
+  let reconciling = false;
+  const reconcileReplicas = async () => {
+    if (reconciling) {
+      return;
+    }
+    reconciling = true;
+    try {
+      const ids = new Set<string>();
+      const active = store.getActiveId();
+      if (active) {
+        ids.add(active);
+      }
+      const shared = await sync.sharedLoginOwner();
+      if (shared) {
+        ids.add(shared);
+      }
+      for (const id of ids) {
+        await sync.propagate(id);
+      }
+    } catch {
+      /* the next change or poll tries again */
+    } finally {
+      reconciling = false;
+    }
+  };
+
   let watchedCredentialsPaths: string[] = [];
   let syncTimer: NodeJS.Timeout | undefined;
   const onCredentialsFileChanged = () => {
@@ -238,7 +291,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }
     syncTimer = setTimeout(() => {
       syncTimer = undefined;
-      void synchronizeCurrentProfile().then(refreshUI);
+      void synchronizeCurrentProfile().then(reconcileReplicas).then(refreshUI);
     }, 750);
   };
   const watchCredentialsFile = () => {
@@ -262,15 +315,37 @@ export function activate(context: vscode.ExtensionContext): void {
       {
         location: vscode.ProgressLocation.Notification,
         title: "Waiting for Claude authorization in your browser...",
-        cancellable: false,
+        cancellable: true,
       },
-      () => browserOAuth.authorize((url) => vscode.env.openExternal(vscode.Uri.parse(url)))
+      (_progress, token) => {
+        const abort = new AbortController();
+        token.onCancellationRequested(() => abort.abort());
+        return browserOAuth.authorize((url) => vscode.env.openExternal(vscode.Uri.parse(url)), abort.signal);
+      }
     );
     if (result.ok && result.creds) {
-      await credentials.writeCreds(result.creds, configDir, {
-        organizationUuid: result.identity?.orgId ?? null,
-      });
       sync.rememberIdentity(result.creds, result.identity);
+      try {
+        await credentials.writeCreds(result.creds, configDir, {
+          organizationUuid: result.identity?.orgId ?? null,
+        });
+      } catch (e) {
+        // The tokens are the only copy of a fresh login: keep them in the vault.
+        const existing = result.identity ? store.findByIdentity(result.identity) : undefined;
+        if (existing) {
+          await store.updateCreds(existing.id, result.creds);
+        } else {
+          await store.addFromCreds(defaultProfileLabel(result.identity, result.creds), result.creds, {
+            identity: result.identity,
+            activate: false,
+          });
+        }
+        vscode.window.showWarningMessage(
+          `Could not write the login to Claude Code's folder (${(e as Error).message}). ` +
+            "It was saved as a profile instead; use Switch to use it."
+        );
+        refreshUI();
+      }
     }
     return result;
   };
@@ -395,6 +470,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
     const conflict = store.findByIdentity(identity, id);
     if (conflict) {
+      await credentials.moveCredentialsAside(configDir, "foreign-login").catch(() => null);
       return {
         ok: false,
         message:
@@ -405,6 +481,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
     const previousIdentity = profileIdentity(profile);
     if (previousIdentity && !sameIdentity(previousIdentity, identity)) {
+      await credentials.moveCredentialsAside(configDir, "foreign-login").catch(() => null);
       return {
         ok: false,
         message:
@@ -432,6 +509,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
     const configDir = homeDir(id);
     try {
+      await sync.importHomeDir(id); // the vault keeps the newest generation before the login moves
       await credentials.moveCredentialsAside(configDir, "reauth-backup");
     } catch (e) {
       vscode.window.showWarningMessage((e as Error).message);
@@ -625,7 +703,7 @@ export function activate(context: vscode.ExtensionContext): void {
     sync,
     getInterval,
     refreshUI,
-    (id, previous, next) => {
+    (id, previous, next, fetched) => {
       limitNotifier.onSnapshot(id, previous, next);
       // A limit of the active account ran out, or its 5h limit reached the automatic switch
       // threshold: propose the next accounts right away.
@@ -635,18 +713,26 @@ export function activate(context: vscode.ExtensionContext): void {
           void proposeNext(id, trigger);
         }
       }
-      if (historyEnabled()) {
+      // Only the window that fetched a reading records it, so the file does not grow once per window.
+      if (fetched && historyEnabled()) {
         const profile = store.get(id);
         void history
           .record(id, next, { label: profile?.label, plan: profile?.subscriptionType })
           .then((written) => written && AnalyticsPanel.notifyNewData());
       }
     },
-    applyCurrentState
+    applyCurrentState,
+    new SharedPolling(path.join(context.globalStorageUri.fsPath, "usage-polling"))
   );
   poller.onBusyChange = (ids, all) => viewProvider.setBusy(ids, all);
   // The panel's buttons on the extension's own proposal: Switch now, Cancel (the countdown), Dismiss.
-  viewProvider.onAutoProposal = (action) => autoProposals[action]();
+  viewProvider.onAutoProposal = (action, proposalId) => {
+    // A click on a proposal that was replaced in the meantime must not act on the new one.
+    if (proposalId !== undefined && autoProposals.get()?.id !== proposalId) {
+      return;
+    }
+    autoProposals[action]();
+  };
   // The countdown's target was just excluded from proposals: count down to the next best
   // account instead, or stop the countdown when none can take over.
   viewProvider.onProposalExclusion = async (id, excluded) => {
@@ -660,6 +746,26 @@ export function activate(context: vscode.ExtensionContext): void {
     }
     if (next) {
       autoProposals.retarget(next.id);
+    } else {
+      autoProposals.stopCountdown();
+    }
+  };
+
+  /** The threshold changed: a running countdown must still point at an account below it. */
+  const revalidateCountdown = async () => {
+    const proposal = autoProposals.get();
+    if (!proposal?.countdown) {
+      return;
+    }
+    const targets = await switchTargets(proposal.fromId, proposal.kind);
+    if (autoProposals.get()?.id !== proposal.id || !autoProposals.get()?.countdown) {
+      return; // replaced, closed or stopped while the accounts were read
+    }
+    if (targets.some((a) => a.id === proposal.countdown!.targetId)) {
+      return;
+    }
+    if (targets[0]) {
+      autoProposals.retarget(targets[0].id);
     } else {
       autoProposals.stopCountdown();
     }
@@ -713,6 +819,33 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.commands.registerCommand("claudeVscodeAccountManager.addAccount", () => addAccount())
   );
+
+  /**
+   * "Log in" in a window that runs on its own account. Signing in here would put another
+   * account's tokens into this window's folder (two profiles sharing one rotating token),
+   * and a terminal login would change the shared login instead of this window. So it
+   * adds or refreshes a saved account in its own folder and leaves this window alone.
+   */
+  const addAccountFromWindow = async (browser: boolean) => {
+    const label = windows.id ? store.get(windows.id)?.label : undefined;
+    vscode.window.showInformationMessage(
+      `This window runs on "${label ?? "its own account"}". Signing in saves the account you pick without changing this window; use Switch to use it.`
+    );
+    if (!browser) {
+      await addAccount();
+      return;
+    }
+    const id = crypto.randomUUID();
+    const configDir = homeDir(id);
+    fs.mkdirSync(configDir, { recursive: true });
+    const result = await authorizeInBrowser(configDir);
+    if (!result.ok) {
+      await discardConfigDir(configDir);
+      vscode.window.showWarningMessage(`Browser authorization failed: ${result.error ?? "unknown error"}`);
+      return;
+    }
+    await importIsolatedLogin(id, configDir);
+  };
 
   /** Switches Claude Code to a saved account; a profile whose login broke is offered for reauthorization. */
   const switchToProfile = async (targetId: string) => {
@@ -878,6 +1011,10 @@ export function activate(context: vscode.ExtensionContext): void {
 
   context.subscriptions.push(
     vscode.commands.registerCommand("claudeVscodeAccountManager.login", async () => {
+      if (windows.id) {
+        await addAccountFromWindow(false);
+        return;
+      }
       // Save the outgoing login's latest rotation before Claude Code replaces it.
       await synchronizeCurrentProfile();
       await openClaudeLogin();
@@ -886,6 +1023,10 @@ export function activate(context: vscode.ExtensionContext): void {
 
   context.subscriptions.push(
     vscode.commands.registerCommand("claudeVscodeAccountManager.browserLogin", async () => {
+      if (windows.id) {
+        await addAccountFromWindow(true);
+        return;
+      }
       await synchronizeCurrentProfile();
       const result = await authorizeInBrowser();
       if (result.ok) {
@@ -942,7 +1083,15 @@ export function activate(context: vscode.ExtensionContext): void {
         "Remove"
       );
       if (confirm === "Remove") {
+        const wasWindowAccount = windows.id === targetId;
         await store.remove(targetId);
+        if (wasWindowAccount) {
+          await windows.assign(undefined); // this window goes back to the shared login on its next reload
+        }
+        // Its folder holds a live refresh token: remove it unless a window still runs on it.
+        if (!wasWindowAccount && !profileActivity.isActive(targetId)) {
+          await discardConfigDir(homeDir(targetId)).catch(() => undefined);
+        }
         // The removed profile may have been the current login: detect it again so
         // the panel offers it as an unsaved session.
         await synchronizeCurrentProfile();
@@ -1008,6 +1157,7 @@ export function activate(context: vscode.ExtensionContext): void {
   // --- Usage history ---
 
   const history = new UsageHistory(path.join(context.globalStorageUri.fsPath, "usage-history"));
+  const MAX_HISTORY_INTERVAL_SECONDS = 1800;
   const historyEnabled = () => config().get<boolean>("usageHistory.enabled", false);
   let historyTimer: NodeJS.Timeout | undefined;
   let historyPruneTimer: NodeJS.Timeout | undefined;
@@ -1020,8 +1170,17 @@ export function activate(context: vscode.ExtensionContext): void {
     if (!historyEnabled()) {
       return;
     }
-    const seconds = Math.max(MIN_POLL_INTERVAL_SECONDS, config().get<number>("usageHistory.intervalSeconds", 60));
-    historyTimer = setInterval(() => void poller.pollAll(false), seconds * 1000);
+    // 60 s..30 min: a longer gap between readings would show as "collection was off" in the charts.
+    const seconds = Math.min(
+      MAX_HISTORY_INTERVAL_SECONDS,
+      Math.max(MIN_POLL_INTERVAL_SECONDS, config().get<number>("usageHistory.intervalSeconds", 60))
+    );
+    historyTimer = setInterval(() => {
+      // With autoRefresh off nothing polls in the background, history included.
+      if (getInterval() > 0) {
+        void poller.pollAll(false, seconds);
+      }
+    }, seconds * 1000);
     const prune = () => void history.prune(config().get<number>("usageHistory.retentionDays", 90));
     prune();
     historyPruneTimer = setInterval(prune, 86_400_000);
@@ -1080,7 +1239,7 @@ export function activate(context: vscode.ExtensionContext): void {
   // --- Backup / restore ---
 
   // Machine-specific settings stay out of backups.
-  const LOCAL_ONLY_SETTINGS = new Set(["credentialsPath"]);
+  const LOCAL_ONLY_SETTINGS = new Set(["credentialsPath", "claudeCommand"]);
   const settingKeys = (): string[] =>
     Object.keys(context.extension.packageJSON.contributes?.configuration?.properties ?? {})
       .filter((k) => k.startsWith("claudeVscodeAccountManager."))
@@ -1170,7 +1329,11 @@ export function activate(context: vscode.ExtensionContext): void {
       try {
         const entries = await store.exportAll();
         const zip = await createBackupZip(entries, password, extensionVersion, collectBackupSettings());
-        await vscode.workspace.fs.writeFile(target, zip);
+        if (target.scheme === "file") {
+          writeBackupFile(target.fsPath, zip); // 0600: the file holds login tokens
+        } else {
+          await vscode.workspace.fs.writeFile(target, zip);
+        }
         vscode.window.showInformationMessage(
           `Backed up ${entries.length} account(s) to ${target.fsPath}. Keep the file and its password safe.`
         );
@@ -1266,6 +1429,9 @@ export function activate(context: vscode.ExtensionContext): void {
       if (e.affectsConfiguration("claudeVscodeAccountManager.autoSwitch.enabled") && !autoSwitchSettings().enabled) {
         autoProposals.stopCountdown();
       }
+      if (e.affectsConfiguration("claudeVscodeAccountManager.autoSwitch.thresholdPercent")) {
+        void revalidateCountdown();
+      }
       if (e.affectsConfiguration("claudeVscodeAccountManager.credentialsPath")) {
         watchCredentialsFile();
         onCredentialsFileChanged();
@@ -1286,11 +1452,45 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 
   watchCredentialsFile();
+  let extensionDisposed = false;
+  context.subscriptions.push({ dispose: () => (extensionDisposed = true) });
   void synchronizeCurrentProfile().then(() => {
+    if (extensionDisposed) {
+      return; // shut down meanwhile: starting the poller now would leak its timer
+    }
     refreshUI();
     poller.start();
     restartHistoryCollection();
+    void reconcileReplicas();
+    void sweepAccountDirs();
   });
+
+  // Folders of removed accounts (their logins are live refresh tokens) and files an
+  // interrupted write left behind.
+  async function sweepAccountDirs(): Promise<void> {
+    const base = path.join(context.globalStorageUri.fsPath, "account-configs");
+    let names: string[];
+    try {
+      names = fs.readdirSync(base);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      if (!isSafeProfileId(name)) {
+        continue;
+      }
+      const dir = path.join(base, name);
+      if (store.get(name)) {
+        cleanAccountDir(dir);
+      } else if (
+        windows.id !== name &&
+        !profileActivity.isActive(name) &&
+        Date.now() - fs.statSync(dir).mtimeMs > 30 * 60_000 // not an "add account" login still in progress
+      ) {
+        await discardConfigDir(dir).catch(() => undefined);
+      }
+    }
+  }
 }
 
 export function deactivate(): void {
@@ -1377,25 +1577,27 @@ async function pickWindowTargets(store: AccountStore): Promise<string[] | undefi
     return undefined;
   }
 
+  // The current account can't open a second window (two windows would share one refresh token).
   const activeId = store.getActiveId();
+  const others = accounts.filter((p) => p.id !== activeId);
+  if (others.length === 0) {
+    vscode.window.showInformationMessage("There is no other saved account to open a window on.");
+    return undefined;
+  }
   const items: Array<{ label: string; description?: string; ids: string[] }> = [];
-  if (accounts.length > 1) {
+  if (others.length > 1) {
     items.push({
-      label: "$(run-all) Open all accounts in independent windows",
-      description: `${accounts.length} windows`,
-      ids: accounts.map((p) => p.id),
+      label: "$(run-all) Open all other accounts in new windows",
+      description: `${others.length} windows`,
+      ids: others.map((p) => p.id),
     });
   }
-  for (const p of accounts) {
-    items.push({
-      label: (p.id === activeId ? "$(check) " : "$(window) ") + p.label,
-      description: p.id === activeId ? "current account" : p.subscriptionType,
-      ids: [p.id],
-    });
+  for (const p of others) {
+    items.push({ label: "$(window) " + p.label, description: p.subscriptionType, ids: [p.id] });
   }
 
   const picked = await vscode.window.showQuickPick(items, {
-    title: "Open independent account window",
+    title: "Open new window on an account",
     placeHolder: "Select account",
     matchOnDescription: true,
   });

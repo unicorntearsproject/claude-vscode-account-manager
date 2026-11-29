@@ -41,6 +41,9 @@ export class UsageHistory {
 
     const key = JSON.stringify([point.w, point.r, point.label, point.plan]);
     const previous = this.last.get(id);
+    if (previous && now < previous.t) {
+      return Promise.resolve(false); // an older reading arriving late would look like a reset
+    }
     if (previous && previous.key === key && now - previous.t < HISTORY_HEARTBEAT_MS) {
       return Promise.resolve(false);
     }
@@ -85,9 +88,10 @@ export class UsageHistory {
     return points.sort((a, b) => a.t - b.t);
   }
 
-  /** Deletes month files that ended more than `retentionDays` ago. */
+  /** Deletes readings older than `retentionDays` (whole month files at once, the rest line by line). */
   async prune(retentionDays: number, now = Date.now()): Promise<void> {
     const cutoff = now - Math.max(1, retentionDays) * DAY_MS;
+    await this.writing; // never rewrite a file while an append is queued
     let names: string[];
     try {
       names = await fs.promises.readdir(this.dir);
@@ -97,9 +101,13 @@ export class UsageHistory {
     for (const name of names) {
       const m = /^(\d{4})-(\d{2})\.jsonl$/.exec(name);
       if (!m) continue;
+      const file = path.join(this.dir, name);
+      const monthStart = Date.UTC(Number(m[1]), Number(m[2]) - 1, 1);
       const monthEnd = Date.UTC(Number(m[1]), Number(m[2]), 1);
-      if (monthEnd < cutoff) {
-        await fs.promises.rm(path.join(this.dir, name), { force: true });
+      if (monthEnd <= cutoff) {
+        await fs.promises.rm(file, { force: true });
+      } else if (monthStart < cutoff) {
+        await trimFile(file, cutoff);
       }
     }
   }
@@ -137,4 +145,26 @@ function monthsBetween(from: number, to: number): string[] {
     }
   }
   return keys;
+}
+
+/** Rewrites a month file without the lines older than `cutoff` (torn lines are dropped too). */
+async function trimFile(file: string, cutoff: number): Promise<void> {
+  try {
+    const text = await fs.promises.readFile(file, "utf8");
+    const kept: string[] = [];
+    for (const line of text.split("\n")) {
+      if (!line.trim()) continue;
+      try {
+        if ((JSON.parse(line) as HistoryPoint).t >= cutoff) kept.push(line);
+      } catch {
+        /* drop a torn line */
+      }
+    }
+    if (kept.length === text.split("\n").filter((l) => l.trim()).length) return;
+    const tmp = `${file}.tmp-${process.pid}`;
+    await fs.promises.writeFile(tmp, kept.length ? kept.join("\n") + "\n" : "", "utf8");
+    await fs.promises.rename(tmp, file);
+  } catch {
+    /* best effort */
+  }
 }

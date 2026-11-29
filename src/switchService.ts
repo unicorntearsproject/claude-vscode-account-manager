@@ -27,7 +27,9 @@ export class SwitchService {
     private readonly credentials: CredentialsManager,
     private readonly sync: CredentialSync,
     private readonly isActiveElsewhere: (id: string) => boolean = () => false,
-    private readonly windows?: WindowAssigner
+    private readonly windows?: WindowAssigner,
+    /** Keeps an account from being taken by another window until this one has reloaded. */
+    private readonly reserve?: (id: string) => void
   ) {}
 
   /**
@@ -102,6 +104,16 @@ export class SwitchService {
       return { ok: false, message: "Per-window accounts are not available." };
     }
 
+    // An account that already owns the shared login (terminals, windows never switched)
+    // is used from there. A second copy in this window's own dir would fork its
+    // single-use refresh token: whichever Claude Code refreshes first logs the other out.
+    if ((await this.sync.sharedLoginOwner()) === id) {
+      await this.windows.assign(undefined);
+      this.reserve?.(id);
+      await this.maybeReload(`Switched to "${profile.label}" (the shared Claude Code login).`);
+      return { ok: true, message: `Switched to "${profile.label}".` };
+    }
+
     // The window's own config dir gets the newest login of the account (under Claude
     // Code's lock); the shared login that other windows and terminals use is left alone.
     const prepared = await this.sync.prepareHomeDir(id);
@@ -116,7 +128,9 @@ export class SwitchService {
       };
     }
     await this.windows.assign(id);
-    await this.store.setActiveId(id);
+    // Only the reload makes the window use it: the active account is whatever the window's
+    // login turns out to be then, not what was merely picked here. Hold it for others meanwhile.
+    this.reserve?.(id);
 
     await this.maybeReload(`Switched to "${profile.label}".`);
     return { ok: true, message: `Switched to "${profile.label}".` };
@@ -133,7 +147,6 @@ export class SwitchService {
       return { ok: res.ok, message: res.ok ? "Restored the previous account." : res.message };
     }
     await this.windows.assign(undefined);
-    await this.store.setActiveId(undefined);
     await this.maybeReload("Restored the shared Claude Code login.");
     return { ok: true, message: "Restored the shared Claude Code login." };
   }

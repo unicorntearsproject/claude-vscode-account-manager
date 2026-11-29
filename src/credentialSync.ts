@@ -263,11 +263,7 @@ export class CredentialSync {
 
       await this.store.updateCreds(id, refreshed.creds);
       for (const dir of dirs) {
-        try {
-          await this.credentials.writeCredsIfCurrent(newest, refreshed.creds, dir);
-        } catch {
-          /* the vault keeps the new generation; Claude Code re-reads under the lock */
-        }
+        await this.writeBack(newest, refreshed.creds, dir);
       }
       if (refreshed.identity) {
         this.rememberIdentity(refreshed.creds, refreshed.identity);
@@ -332,9 +328,10 @@ export class CredentialSync {
     if (vault) {
       candidates.push(vault);
     }
+    const home = this.homeDir(id);
     for (const dir of dirs) {
       const fileCreds = await this.credentials.readCurrent(dir);
-      if (fileCreds) {
+      if (fileCreds && (await this.belongsToProfile(id, fileCreds, vault, sameDir(dir, home)))) {
         candidates.push(fileCreds);
       }
     }
@@ -352,6 +349,85 @@ export class CredentialSync {
       await this.store.updateCredsIfNewer(id, newest);
     }
     return newest;
+  }
+
+  /**
+   * Whether a login found in a config dir is this profile's. A dir may hold another
+   * account's login (a sign-in in the wrong account, a terminal `claude /login`), and
+   * importing that into the profile would make two profiles share one rotating token.
+   * The profile's own isolated dir is trusted unless the login is known to be another
+   * account's; other dirs must be positively identified.
+   */
+  private async belongsToProfile(
+    id: string,
+    creds: OAuthCreds,
+    vault: OAuthCreds | null,
+    ownHomeDir: boolean
+  ): Promise<boolean> {
+    if (vault && sameGeneration(creds, vault)) {
+      return true;
+    }
+    const byTokens = await this.store.findByTokens(creds);
+    if (byTokens) {
+      return byTokens === id;
+    }
+    const profile = this.store.get(id);
+    const saved = profile ? profileIdentity(profile) : undefined;
+    const identity = await this.identify(creds);
+    if (identity && saved) {
+      return sameIdentity(saved, identity);
+    }
+    return ownHomeDir && !identity;
+  }
+
+  /** The profile that owns the shared login (terminals and windows never switched), if saved. */
+  async sharedLoginOwner(): Promise<string | undefined> {
+    return (await this.resolveFileOwner(this.credentials.getGlobalConfigDir())).ownerId;
+  }
+
+  /**
+   * Makes every config dir that holds the profile's login hold its newest generation.
+   * Claude Code rotates the single-use refresh token in whichever dir it runs; a copy
+   * left behind (the shared login, another window's dir) would be rejected at its next
+   * refresh and log that session out. Returns the dirs that could not be updated.
+   */
+  async propagate(id: string): Promise<string[]> {
+    const dirs = await this.replicaDirs(id);
+    const failed: string[] = [];
+    const locked = await withClaudeConfigLocks(dirs, LOCK_TIMEOUT_MS, async () => {
+      const newest = await this.collectNewest(id, dirs);
+      if (!newest) {
+        return;
+      }
+      for (const dir of dirs) {
+        const current = await this.credentials.readCurrent(dir);
+        if (current && !sameGeneration(current, newest)) {
+          if (!(await this.writeBack(current, newest, dir))) {
+            failed.push(dir);
+          }
+        }
+      }
+    });
+    return locked.acquired ? failed : dirs;
+  }
+
+  /** Called with a message when a login could not be written back to a config dir. */
+  onProblem?: (message: string) => void;
+
+  /** Compare-and-swap write of a rotated login into a dir, retried a few times. */
+  private async writeBack(expected: OAuthCreds, next: OAuthCreds, dir: string): Promise<boolean> {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        await this.credentials.writeCredsIfCurrent(expected, next, dir);
+        return true;
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      }
+    }
+    this.onProblem?.(
+      `Could not save the refreshed login into ${dir}. Claude Code there may ask you to log in again.`
+    );
+    return false;
   }
 }
 

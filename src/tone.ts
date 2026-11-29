@@ -27,7 +27,7 @@ export interface ToneAccount {
  * blocks that model, not the account. The 5h session limit and the general weekly limit
  * (`weekly_all`) apply to every model.
  */
-function isModelLimit(kind: string): boolean {
+export function isModelLimit(kind: string): boolean {
   return /^(session|weekly)_.+$/.test(kind) && kind !== "weekly_all";
 }
 

@@ -4,6 +4,11 @@ import * as path from "path";
 export interface LockResult<T> {
   acquired: boolean;
   value?: T;
+  /**
+   * A lock was removed or taken over while the action ran (the machine slept past the
+   * stale time, say), so Claude Code may have refreshed the same login meanwhile.
+   */
+  compromised?: boolean;
 }
 
 /**
@@ -90,23 +95,56 @@ export async function withClaudeConfigLocks<T>(
     await sleep(RETRY_MIN_MS + Math.random() * RETRY_JITTER_MS);
   }
 
-  const heartbeat = setInterval(() => {
+  const keeper = keepLocks(held);
+  try {
+    const value = await action();
+    return { acquired: true, value, compromised: keeper.compromised() };
+  } finally {
+    keeper.stop();
+    releaseAll();
+  }
+}
+
+/** Refreshes the locks' mtime and notices when one is no longer ours. */
+function keepLocks(locks: string[]): { stop(): void; compromised(): boolean } {
+  const identities = new Map<string, number>();
+  for (const lock of locks) {
+    try {
+      identities.set(lock, fs.statSync(lock).ino);
+    } catch {
+      /* checked below */
+    }
+  }
+  let lost = false;
+  const check = () => {
+    for (const lock of locks) {
+      try {
+        if (fs.statSync(lock).ino !== identities.get(lock)) {
+          lost = true; // removed and taken again by someone else
+        }
+      } catch {
+        lost = true;
+      }
+    }
+  };
+  const timer = setInterval(() => {
     const now = new Date();
-    for (const lock of held) {
+    for (const lock of locks) {
       try {
         fs.utimesSync(lock, now, now);
       } catch {
-        /* lock removed underneath us; the CAS writes still protect the files */
+        /* reported by check() */
       }
     }
+    check();
   }, HEARTBEAT_MS);
-
-  try {
-    return { acquired: true, value: await action() };
-  } finally {
-    clearInterval(heartbeat);
-    releaseAll();
-  }
+  return {
+    stop: () => clearInterval(timer),
+    compromised: () => {
+      check();
+      return lost;
+    },
+  };
 }
 
 function tryAcquire(lock: string, staleMs = STALE_MS): boolean {
@@ -122,7 +160,11 @@ function tryAcquire(lock: string, staleMs = STALE_MS): boolean {
   try {
     const stat = fs.statSync(lock);
     if (Date.now() - stat.mtimeMs > staleMs) {
-      fs.rmSync(lock, { recursive: true, force: true });
+      // Move it aside first: of several contenders only one rename succeeds, so only
+      // one of them goes on to create the lock (remove-then-create let two win).
+      const aside = `${lock}.stale-${process.pid}-${Date.now()}`;
+      fs.renameSync(lock, aside);
+      fs.rmSync(aside, { recursive: true, force: true });
       fs.mkdirSync(lock);
       return true;
     }
@@ -163,9 +205,12 @@ export async function withClaudeStorageLock<T>(
     }
     await sleep(RETRY_MIN_MS + Math.random() * RETRY_JITTER_MS);
   }
+  const keeper = keepLocks([lock]);
   try {
-    return { acquired: true, value: await action() };
+    const value = await action();
+    return { acquired: true, value, compromised: keeper.compromised() };
   } finally {
+    keeper.stop();
     try {
       fs.rmSync(lock, { recursive: true, force: true });
     } catch {

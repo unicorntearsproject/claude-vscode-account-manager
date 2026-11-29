@@ -1,6 +1,43 @@
 # Changelog
 
-## Unreleased
+## 2.0.0
+
+**Breaking: the extension ID changed, and your data does not carry over.** The extension is now
+`unicorntearsproject.claude-vscode-account-manager`. VS Code keeps saved accounts, tokens and
+settings per extension ID, so a fresh install starts empty and there is no automatic import. Before
+uninstalling the old extension, run **Back up account list** in it; then run **Restore account list
+from backup** here (backups made by the old extension can still be restored). Uninstall the old
+extension so only one runs.
+
+- **Audit fixes** (docs/audits/2026-11-29-audit.md). Token chains no longer fork between a window's
+  folder and the shared login (newest token written to every copy, foreign logins never imported,
+  Switch uses the shared login when the account already owns it). Terminals follow the window's
+  account, and Log in in such a window adds an account instead of replacing one. Account-specific
+  `.claude.json` keys stay per account and the merge is locked. Handing an account to new or empty
+  windows is per window and survives opening a folder. Profiles are stored one key each, so windows
+  stop overwriting each other. One window polls usage for all (lease), with timeouts, `Retry-After`
+  and shared reset notices. Restoring a backup can no longer write outside the storage folder or
+  replace a working login. Removing a profile deletes its folder and login.
+- **Security hardening.** `claudeCommand`, `credentialsPath`, `sayHiModel` and `sayHiPrompt` are now
+  machine-scoped, so a workspace's `.vscode/settings.json` cannot set them, and they are listed as
+  restricted for untrusted workspaces. Say Hi runs `claude -p` in a neutral empty folder instead of
+  your workspace, and arguments passed through `cmd.exe` on Windows are quoted correctly (a `%` or `"`
+  is refused) and passed verbatim.
+- **Backups.** Passwords must have at least 12 characters (the ZIP format's key derivation is fixed
+  at 1000 PBKDF2 iterations, so the password is the protection). Restoring validates each account:
+  profile ids must be UUIDs (otherwise a new one is made) and credentials must have the expected shape.
+- The PowerShell terminal gets the call operator for a quoted `claude` path, so **Log in from
+  terminal** works with a path containing spaces.
+- **Undo last switch** is now in the **⋯** menu of the window's active account.
+- Smaller package: README-only videos and GIFs are no longer shipped in the `.vsix`.
+- CI: a workflow runs type-check and tests on every push and pull request (Ubuntu and Windows); the
+  publish workflow no longer retries failing tests.
+- The window picker says "new window" and no longer offers the current account.
+- README: "How it works" describes the current design; the "one window per project" claim is corrected.
+- The About sheet and README credit Muhammet Turşak (tursoft) for the redesigned panel, analytics,
+  calendar, proposals, tags, automatic switching and settings panel.
+
+### Per-window accounts and the rename
 
 - **One account per window, done properly.** Switch now changes only the window you use it in. The
   extension sets `CLAUDE_CONFIG_DIR` in that window's own extension host, where Claude Code reads it,
@@ -20,10 +57,34 @@
   became dead (the old switch-by-rewriting-the-shared-login path and its undo backup).
 - Page security nonces now come from `crypto.randomBytes` instead of `Math.random`.
 
+## 1.1.3
+
+Last release of [tursoft/account-manager-for-claude](https://github.com/tursoft/account-manager-for-claude)
+before this project took over (it continues from that project's `fix/settings-save-error` branch).
+
+- **Automatic switching:** when the active account's 5-hour limit reaches a threshold, the next
+  accounts are proposed with a countdown, then the best one takes over (off by default).
+- **Settings panel** with every setting grouped by topic, saved to user settings as you change it.
+- **Exclude from proposals** for accounts used elsewhere, and **tags** shown as colored badges.
+- Publishing moved to GitHub Actions with Marketplace Trusted Publishing.
+
+## 1.0.0 to 1.1.2
+
+Releases of the same upstream project; its history does not break these down further.
+
+- 1.0.0: renamed to **Account Manager for Claude** with a new ID prefix (`accountManagerForClaude.`)
+  and logo, and polished panel branding.
+- Usage requests to Anthropic are sent one at a time with a pause (`requestDelaySeconds`).
+- Empty panel offers a single **Add account**; **Restore** became a link.
+- macOS: Claude Code's login in the Keychain is supported (1.0.7).
+- An advertising banner was added to the panel (removed again in this project's 2.0.0 line).
+
 ## 0.3.1
 
-First release of the Tursoft fork of
-[KrzysztofZander/claude-account-switcher](https://github.com/KrzysztofZander/claude-account-switcher).
+First release of the [tursoft/account-manager-for-claude](https://github.com/tursoft/account-manager-for-claude)
+line, started from
+[KrzysztofZander/claude-account-switcher](https://github.com/KrzysztofZander/claude-account-switcher)
+by Muhammet Turşak (tursoft).
 
 - Renamed the extension to **Account Manager for Claude**; commands and settings now
   use the `accountManagerForClaude.` prefix (profiles from the original extension are not shared).

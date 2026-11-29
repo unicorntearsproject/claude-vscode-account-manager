@@ -56,7 +56,10 @@ export class AnalyticsPanel {
     panel.webview.onDidReceiveMessage((msg) => void this.onMessage(msg), undefined, this.disposables);
     vscode.workspace.onDidChangeConfiguration(
       (e) => {
-        if (e.affectsConfiguration("claudeVscodeAccountManager.usageHistory")) {
+        if (
+          e.affectsConfiguration("claudeVscodeAccountManager.usageHistory") ||
+          e.affectsConfiguration("claudeVscodeAccountManager.warnThresholdPercent")
+        ) {
           void this.postMeta();
         }
       },
@@ -110,6 +113,7 @@ export class AnalyticsPanel {
       enabled: config.get<boolean>("usageHistory.enabled", false),
       intervalSeconds: config.get<number>("usageHistory.intervalSeconds", 60),
       retentionDays: config.get<number>("usageHistory.retentionDays", 90),
+      warnThreshold: config.get<number>("warnThresholdPercent", 80),
       accounts: this.accounts(),
     });
   }

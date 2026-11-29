@@ -3,7 +3,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { parseUsage, UsagePoller } from "../src/usage";
-import { claudeConfigEnv, claudeSpawnEnv, forgetStartupConfigDirEnv, rememberStartupConfigDirEnv, CredentialsManager, KEYCHAIN_SERVICE, keychainServiceFor } from "../src/credentials";
+import { claudeSpawnEnv, forgetStartupConfigDirEnv, rememberStartupConfigDirEnv, CredentialsManager, KEYCHAIN_SERVICE, keychainServiceFor } from "../src/credentials";
 import { isAccountOnlyEntry, linkSharedEntries, mergeBackClaudeJson, readJsonObject, seedClaudeJson, threeWayMerge } from "../src/sharedConfig";
 import { parseKeychainJson, SecretStore } from "../src/keychain";
 import { requiresProfileReauthorization, TokenRefresher } from "../src/oauth";
@@ -204,11 +204,11 @@ async function runKeychainTests(): Promise<void> {
     );
     check(
       "Claude Code for the default dir is started without CLAUDE_CONFIG_DIR",
-      Object.keys(claudeConfigEnv(path.join(home, ".claude"))).length === 0
+      !("CLAUDE_CONFIG_DIR" in claudeSpawnEnv(path.join(home, ".claude")))
     );
     check(
       "Claude Code for an isolated dir is started with CLAUDE_CONFIG_DIR",
-      claudeConfigEnv(dir).CLAUDE_CONFIG_DIR === dir
+      claudeSpawnEnv(dir).CLAUDE_CONFIG_DIR === dir
     );
     process.env.CLAUDE_CONFIG_DIR = path.join(home, ".claude");
     check(
@@ -368,6 +368,7 @@ function createStore(): AccountStore {
       if (value === undefined) values.delete(key);
       else values.set(key, value);
     },
+    keys: () => [...values.keys()],
   });
 
   return new AccountStore({
@@ -1272,7 +1273,7 @@ async function runUsageHistoryTests(): Promise<void> {
   check("keeps window labels", all[0].n?.weekly_fable === "Weekly (Fable)");
   check("filters by time range", (await history.query(t0 + 60_000, t0 + 130_000)).length === 1);
 
-  await history.prune(10, Date.UTC(2026, 1, 20));
+  await history.prune(10, Date.UTC(2026, 1, 11)); // cutoff Feb 1 00:00
   const afterPrune = await history.query(0, Date.UTC(2026, 2, 1));
   check("prune removes months past retention", afterPrune.length === 1 && afterPrune[0].id === "b");
   fs.rmSync(dir, { recursive: true, force: true });
@@ -1424,22 +1425,22 @@ function runAvailabilityTests(): void {
   check("lanes ordered session first", t.lanes.map((l) => l.kind).join() === "session,weekly_fable");
   check(
     "session lane: history, gap, projection until the reset, then free",
-    fmt(t.lanes[0].segments) === "0-1:nodata 1-1.5:free 1.5-2:limited 2-4:nodata 4-6:limited* 6-10:free*"
+    fmt(t.lanes[0].segments) === "0-1:nodata 1-1.5:free 1.5-2.1:limited 2.1-4:nodata 4-6:limited* 6-10:free*"
   );
   check("reset marker at the reset time", t.lanes[0].resets.join() === String(6 * h));
   check("fable lane: unknown past, projected free", fmt(t.lanes[1].segments) === "0-4:nodata 4-10:free*");
   check(
     "overall lane: blocked while any limit is, free only when all are known",
-    fmt(t.overall) === "0-1.5:nodata 1.5-2:limited 2-4:nodata 4-6:limited* 6-10:free*"
+    fmt(t.overall) === "0-1.5:nodata 1.5-2.1:limited 2.1-4:nodata 4-6:limited* 6-10:free*"
   );
   check("next available at the blocking reset", t.nextAvailableAt === 6 * h);
 
   // Per-account stats from the overall lane: 0-1.5 nodata, 1.5-2 limited, 2-4 nodata (past = 4 h); 4-6 limited*, 6-10 free* (future = 6 h).
   const st = timelineStats(t.overall);
-  check("stats: past split by state (limited 0.5 h of 4 h = 12.5%, nodata 87.5%)", st.past.limited === 12.5 && st.past.nodata === 87.5 && st.past.free === 0, JSON.stringify(st.past));
+  check("stats: past split by state (limited 0.6 h of 4 h = 15%, nodata 85%)", st.past.limited === 15 && st.past.nodata === 85 && st.past.free === 0, JSON.stringify(st.past));
   check("stats: future split (limited 2 h of 6 h = 33.3%, free 66.7%)", st.future.limited === 33.3 && st.future.free === 66.7, JSON.stringify(st.future));
   check("stats: past and future durations", st.pastMs === 4 * h && st.futureMs === 6 * h);
-  check("stats: one blocked stretch, 30 min long, in the past", st.blockedCount === 1 && st.longestBlockedMs === 0.5 * h);
+  check("stats: one blocked stretch, 36 min long, in the past", st.blockedCount === 1 && st.longestBlockedMs === 0.6 * h);
   const twice = timelineStats([
     { start: 0, end: h, state: "limited", projected: false },
     { start: h, end: 2 * h, state: "free", projected: false },
@@ -1585,7 +1586,7 @@ function runProposeTests(): void {
     acc("soon", [w("session", 60, 59 * 60_000)]), // 40% in 59 min -> most urgent
     acc("mid", [w("session", 30, 3 * h), w("weekly_fable", 60, 50 * h)]), // 70 / 3 = 23.3 per h
     acc("active", [w("session", 7, 4.3 * h), w("weekly_fable", 24, 160 * h)], { isActive: true }), // 93 / 4.3 = 21.6
-    acc("blocked", [w("session", 0, 1 * h), w("weekly_fable", 100, 20 * h)]), // weekly used up: not usable
+    acc("blocked", [w("session", 0, 1 * h), w("weekly_all", 100, 20 * h)]), // weekly used up: not usable
     acc("expired", [w("session", 0, 1 * h)], { needsReauthorization: true }),
     acc("nodata", []),
   ];

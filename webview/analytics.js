@@ -349,7 +349,7 @@ function render() {
       // Bars are colored by level (green / orange / red, as the usage bars in the panel);
       // in "available" mode the level is what is used, i.e. 100 minus the value.
       backgroundColor: bar
-        ? values.map((v) => (v === null ? "transparent" : LEVEL_COLORS[toneOfPercent(used ? v : 100 - v)]))
+        ? values.map((v) => (v === null ? "transparent" : LEVEL_COLORS[levelOf(used ? v : 100 - v)]))
         : acc.color + "33",
       fill: ui.chartType === "area" ? "origin" : false,
       borderWidth: bar ? 0 : 2,
@@ -643,6 +643,11 @@ function utilFigure(name, value, detail, primary) {
 
 // ---- chart cards ----------------------------------------------------------------
 
+/** Tone of a usage level with the user's warnThresholdPercent (sent with the meta message). */
+function levelOf(percent) {
+  return toneOfPercent(percent, (meta && meta.warnThreshold) || 80);
+}
+
 /** Green / orange / red, the panel's usage-bar colors (also used for sparklines). */
 const LEVEL_COLORS = { ok: "#3fb950", warn: "#d18616", danger: "#f14c4c" };
 /** Utilization: high is good, so the scale is the other way round. */
@@ -656,7 +661,7 @@ function sparkOf(seriesValues, used) {
     const known = seriesValues.map((v) => v[i]).filter((x) => x !== null && x !== undefined);
     values.push(known.length ? (used ? Math.max(...known) : Math.min(...known)) : null);
   }
-  return { values, colors: values.map((v) => (v === null ? "transparent" : LEVEL_COLORS[toneOfPercent(used ? v : 100 - v)])) };
+  return { values, colors: values.map((v) => (v === null ? "transparent" : LEVEL_COLORS[levelOf(used ? v : 100 - v)])) };
 }
 
 /** A tiny chart for a collapsed card: bars (or a line/area) in the header, no axes. */

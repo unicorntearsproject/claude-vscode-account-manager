@@ -18,19 +18,45 @@ it starts a session and hands its environment to the `claude` process. `WindowAc
 1. The extension activates at startup (`"*"`), before Claude Code's `onStartupFinished`, and
    applies the window's account synchronously at the top of `activate`.
 2. The account is remembered per workspace (`workspaceState`), because a reload restarts the host and
-   the variable is gone. A window without a folder has no workspace to remember it in: Switch hands
-   the choice to the reload it asks for (a short-lived `globalState` record, also used by "Open in
-   new window").
+   the variable is gone. A window without a folder has no workspace to remember it in, so the choice
+   travels as a *pending assignment*: one file per promise in `<globalStorage>/pending-windows/`.
+   A window claims one by renaming the file (only one claimant can win, so "Open all" gives each
+   new window its own account), and only if its extension host started after the file was written
+   (windows restored at startup never take one) and, for empty-window promises, only while it has
+   no folder. An assigned empty window also leaves a 20-second promise when its host stops, so
+   opening a folder in it (which restarts the host) carries the account over; the claimed account is
+   then saved in the new workspace's `workspaceState`.
 3. Switch prepares the account's config dir (newest login, under Claude Code's refresh lock),
    assigns the window and asks for a reload. It never rewrites the shared `~/.claude` login.
 4. A window that was never assigned keeps the shared login, as before.
+5. Terminals are separate processes: the assignment is also put in
+   `environmentVariableCollection`, so `claude` in the window's terminal uses the same account.
+
+## Keeping token chains whole
+
+Claude Code rotates the single-use refresh token in whichever config dir it runs in, so an account
+whose login sits in two dirs (its own folder and the shared one) would fork its chain:
+
+- Switch to an account that already owns the shared login assigns the window to the shared login
+  instead of copying it.
+- A window refuses to start on an account another live window uses (the lease registry) and says so.
+- `CredentialSync.propagate` writes the newest generation to every dir holding the account, after
+  each change of a watched login (the window's and the shared one), on focus and at start. Writes are
+  compare-and-swap, retried, and failures are reported.
+- A login found in a folder is only imported into a profile when it is that account's (known token
+  chain, or the account identity matches); a login of another account is left out and replaced.
+- "Log in" in an assigned window adds a saved account in a fresh folder instead of writing into the
+  window's own.
+- Config locks report when they were taken over meanwhile (`compromised`), stale locks are taken over
+  with an atomic rename, and the storage lock has a heartbeat.
 
 ## What is shared
 
 An account's config dir (`<globalStorage>/account-configs/<id>`) links every top-level entry of the
 shared dir (`~/.claude`) except `.credentials.json`, refresh locks and `.claude.json`
 (`src/sharedConfig.ts`). New entries are linked at each window start. A real file or folder the
-account dir already has is left alone (it is not shared).
+account dir already has is left alone (it is not shared). Links that cannot be made (Windows without
+Developer Mode) are reported. MCP sign-ins live in the login file, so they are per account.
 
 ## `.claude.json`: the options
 
@@ -48,7 +74,11 @@ all the time. Sharing it whole would show the wrong identity in one of two windo
 Option 3 in detail:
 
 - **Start:** the account's file is the shared file with the account's own `oauthAccount`.
-- **Out:** at exit, on losing focus and every five minutes, a three-way merge applies only what the
+- **Account-specific keys** (plan, usage, feature flags, model access and other `*Cache`/`cached*`
+  keys, `oauthAccount`; see `isAccountSpecificKey`) stay in the account's own file and are never
+  merged into the shared one.
+- **Out:** at exit, on losing focus and every five minutes, under a lock shared by windows and with a
+  re-check just before writing, a three-way merge applies only what the
   window changed since its last sync (the base) to the current shared file, down to individual
   fields of a project entry. Other windows' changes survive, and the shared `oauthAccount`
   is never overwritten. An unreadable shared file is left alone and retried.
@@ -57,6 +87,13 @@ Option 3 in detail:
   field differently end with the last merge.
 
 If any of that causes trouble, move to option 2.
+
+## Account folders
+
+Profile ids are UUIDs and are checked wherever they become folder names (a restored backup cannot
+smuggle in a path). Removing a profile deletes its folder (a live refresh token) unless a window
+still runs on it, and at start the extension removes folders of removed accounts and old leftovers
+(temp files, logins moved aside).
 
 ## Not tested against a real VS Code window yet
 

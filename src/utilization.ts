@@ -18,6 +18,8 @@ import { HistoryPoint } from "./historyTypes";
  */
 
 export const SESSION_CYCLE_MS = 5 * 3_600_000;
+/** Reset times of one cycle can differ by sub-second noise. */
+const RESET_JITTER_MS = 5 * 60_000;
 export const WEEK_MS = 7 * 86_400_000;
 
 /** Length of a limit's reset cycle. */
@@ -28,6 +30,22 @@ export function cycleMs(kind: string): number {
 /** Percent of capacity consumed between two consecutive readings (a drop = a reset). */
 export function usedBetween(previous: number, next: number): number {
   return next >= previous ? next - previous : next;
+}
+
+/**
+ * Capacity used between two readings of a limit. When both carry the limit's reset time, a
+ * moved reset time means a reset (the new level counts from zero) and an unmoved one means
+ * the same cycle, so a lower value is noise (e.g. readings written out of order by two windows),
+ * not a reset. Without reset times a drop counts as a reset.
+ */
+export function usedBetweenReadings(a: HistoryPoint, b: HistoryPoint, kind: string): number {
+  const ra = a.r?.[kind] ? Date.parse(a.r[kind]) : NaN;
+  const rb = b.r?.[kind] ? Date.parse(b.r[kind]) : NaN;
+  if (Number.isFinite(ra) && Number.isFinite(rb)) {
+    if (Math.abs(rb - ra) > RESET_JITTER_MS) return b.w[kind]; // new cycle
+    return Math.max(0, b.w[kind] - a.w[kind]);
+  }
+  return usedBetween(a.w[kind], b.w[kind]);
 }
 
 /** Capacity can never be used beyond what was offered; readings are rounded percents, so clamp the ratio. */
@@ -51,7 +69,7 @@ export function usedCapacityIn(readings: HistoryPoint[], kind: string, from: num
     if (b.t <= from || a.t >= to) continue;
     touched = true;
     if (b.t - a.t > CARRY_MS) continue;
-    const increase = usedBetween(a.w[kind], b.w[kind]);
+    const increase = usedBetweenReadings(a, b, kind);
     if (increase <= 0) continue;
     const span = b.t - a.t;
     const inside = Math.min(b.t, to) - Math.max(a.t, from);

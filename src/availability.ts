@@ -154,9 +154,19 @@ function futureSegments(w: CurrentWindow | undefined, from: number, to: number):
   if (from >= to) return { segments: [], resets: [] };
   if (!w) return { segments: [{ start: from, end: to, state: "nodata", projected: true }], resets: [] };
   const reset = w.resetsAt ? Date.parse(w.resetsAt) : NaN;
-  if (!Number.isFinite(reset) || reset <= from) {
-    // Unknown reset (or already passed): the reading holds as far as we know.
+  if (!Number.isFinite(reset)) {
+    // Unknown reset: the reading holds as far as we know.
     return { segments: [{ start: from, end: to, state: stateOf(w.percent), percent: w.percent, projected: true }], resets: [] };
+  }
+  if (reset <= from) {
+    // The reset already passed (the reading is stale): the limit is free, as nextAvailableAt says.
+    const resets: number[] = [];
+    if (w.kind.startsWith("weekly")) {
+      let t = reset;
+      while (t <= from) t += WEEK_MS;
+      for (; t < to; t += WEEK_MS) resets.push(t);
+    }
+    return { segments: [{ start: from, end: to, state: "free", percent: 0, projected: true }], resets };
   }
   const segments: Segment[] = [
     { start: from, end: Math.min(reset, to), state: stateOf(w.percent), percent: w.percent, projected: true },

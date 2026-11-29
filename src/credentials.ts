@@ -100,6 +100,11 @@ export class CredentialsManager {
   /** Files whose changes signal a new login or token rotation in `configDir`. */
   getWatchPaths(configDir?: string): string[] {
     const paths = [this.getCredentialsPath(configDir)];
+    if (!configDir && this.windowConfigDir) {
+      // A window on its own account also watches the shared login: a terminal's
+      // `claude` rotates it, and a copy of the same account here must follow.
+      paths.push(path.join(sharedConfigDir(), ".credentials.json"));
+    }
     if (this.keychain?.changeMarker) {
       paths.push(this.keychain.changeMarker);
     }
@@ -349,19 +354,6 @@ export function keychainServiceFor(configDir: string): string {
   const dir = env?.trim() && sameDir(configDir, env) ? env : configDir;
   const hash = crypto.createHash("sha256").update(dir.normalize("NFC")).digest("hex").slice(0, 8);
   return `${KEYCHAIN_SERVICE}-${hash}`;
-}
-
-/**
- * Environment overrides that make a spawned Claude Code use `configDir`. The default
- * dir gets none: naming it in CLAUDE_CONFIG_DIR would switch Claude Code to another
- * keychain item and to `<dir>/.claude.json`.
- */
-export function claudeConfigEnv(configDir: string): NodeJS.ProcessEnv {
-  if (isDefaultConfigDir(configDir)) {
-    return {};
-  }
-  const env = process.env.CLAUDE_CONFIG_DIR;
-  return env?.trim() && sameDir(configDir, env) ? {} : { CLAUDE_CONFIG_DIR: configDir };
 }
 
 /**

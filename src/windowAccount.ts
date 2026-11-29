@@ -1,21 +1,32 @@
+import * as crypto from "crypto";
+import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
 import { CredentialsManager, rememberStartupConfigDirEnv, sharedConfigDir, sharedConfigFile } from "./credentials";
-import { linkSharedEntries, mergeBackClaudeJson, seedClaudeJson } from "./sharedConfig";
+import { linkSharedEntries, mergeBackClaudeJson, readJsonObject, seedClaudeJson } from "./sharedConfig";
 import { AccountProfile } from "./types";
 
 const ASSIGNED_KEY = "claudeVscodeAccountManager.windowAccountId";
 const PREVIOUS_KEY = "claudeVscodeAccountManager.windowPreviousAccountId";
-const PENDING_KEY = "claudeVscodeAccountManager.pendingWindowAssignment";
-const PENDING_MAX_AGE_MS = 2 * 60_000;
+const PENDING_DIR = "pending-windows";
+const ASSIGN_TTL_MS = 10 * 60_000;
+const CONTINUE_TTL_MS = 20_000;
 const FLUSH_INTERVAL_MS = 5 * 60_000;
+const CLAUDE_CODE_EXTENSION = "anthropic.claude-code";
 
+/**
+ * An account promised to a window that does not exist yet (or is about to reload),
+ * kept as one file per promise under the extension's storage. A window claims one by
+ * renaming the file, which only one claimant can win, so several windows opened at
+ * once each get their own account.
+ */
 interface PendingAssignment {
-  /** The account to use; undefined puts the window back on the shared login. */
-  id?: string;
-  /** `windowKey()` of the window the assignment is for. */
-  key: string;
+  /** The account to use; null puts the window back on the shared login. */
+  id: string | null;
   at: number;
+  ttlMs: number;
+  /** "folderless": only a window with no folder open may take it. "any": any new window. */
+  scope: "folderless" | "any";
 }
 
 /**
@@ -26,24 +37,29 @@ interface PendingAssignment {
  * when it starts a session, so setting the variable in this process points exactly this
  * window's Claude Code at an account's own config dir, with no launch option and no
  * setting. The dir shares everything but the login with the shared one (sharedConfig.ts).
+ * Integrated terminals are separate processes and get the variable from
+ * `environmentVariableCollection`, so `claude` in this window's terminal agrees.
  *
  * The extension host restarts when a window reloads and the variable is gone with it, so
  * the choice is remembered per workspace and applied again, first thing, on activation
  * (this extension activates at startup, before Claude Code's `onStartupFinished`).
- * A window with no folder open has no workspace to remember it in; there the choice
- * is handed over once, to the reload that Switch asks for.
+ * A window with no folder open has no workspace to remember it in: there the choice
+ * travels as a pending assignment that the reloaded (or newly opened) window claims.
  */
 export class WindowAccount implements vscode.Disposable {
   private assignedId: string | undefined;
   private configDir: string | undefined;
   private claudeJsonBase: Record<string, unknown> | undefined;
   private timer: NodeJS.Timeout | undefined;
+  private readonly hostStartedAt = Date.now() - process.uptime() * 1000;
 
   constructor(
     private readonly context: vscode.ExtensionContext,
     private readonly credentials: CredentialsManager,
     private readonly getProfile: (id: string) => AccountProfile | undefined,
-    private readonly homeDir: (id: string) => string
+    private readonly homeDir: (id: string) => string,
+    /** True when another live window uses the account (its login must not be shared). */
+    private readonly isBusyElsewhere: (id: string) => boolean = () => false
   ) {
     rememberStartupConfigDirEnv();
   }
@@ -59,17 +75,41 @@ export class WindowAccount implements vscode.Disposable {
   }
 
   /**
-   * Applies the remembered assignment. Synchronous on purpose: it has to finish before
-   * Claude Code's first session starts.
+   * Applies the remembered (or claimed) assignment. Synchronous on purpose: it has to
+   * finish before Claude Code's first session starts.
    */
   start(): void {
-    let id = this.context.workspaceState.get<string>(ASSIGNED_KEY) ?? this.takePending();
+    const collection = this.context.environmentVariableCollection;
+    collection.delete("CLAUDE_CONFIG_DIR"); // collections persist; an unassigned window must not keep an old one
+
+    let id = this.context.workspaceState.get<string>(ASSIGNED_KEY);
+    let claimed = false;
+    if (!id) {
+      const pending = this.claimPending();
+      if (pending !== undefined) {
+        id = pending ?? undefined;
+        claimed = true;
+      }
+    }
     if (id && !this.getProfile(id)) {
       id = undefined; // the account was removed
     }
+    if (id && !claimed && this.isBusyElsewhere(id)) {
+      // Two windows on one account would each rotate the same single-use refresh token.
+      void vscode.window.showWarningMessage(
+        `"${this.getProfile(id)?.label ?? "This account"}" is in use in another VS Code window, so this window uses the shared Claude Code login. ` +
+          "Close the other window and reload this one to use the account here."
+      );
+      id = undefined;
+    }
     if (id) {
       this.apply(id);
+      if (claimed && this.hasWorkspace()) {
+        void this.context.workspaceState.update(ASSIGNED_KEY, id); // survives later reloads
+      }
       this.timer = setInterval(() => this.flush(), FLUSH_INTERVAL_MS);
+    } else if (claimed && this.hasWorkspace()) {
+      void this.context.workspaceState.update(ASSIGNED_KEY, undefined);
     }
     this.warnAboutOverride();
   }
@@ -77,7 +117,13 @@ export class WindowAccount implements vscode.Disposable {
   private apply(id: string): void {
     const dir = this.homeDir(id);
     try {
-      linkSharedEntries(sharedConfigDir(), dir);
+      const linked = linkSharedEntries(sharedConfigDir(), dir);
+      if (linked.failed.length > 0) {
+        void vscode.window.showWarningMessage(
+          `Could not link ${linked.failed.join(", ")} from the shared Claude folder into this account's folder, ` +
+            "so they are not shared with it. On Windows, links need Developer Mode (or an administrator)."
+        );
+      }
       this.claudeJsonBase = seedClaudeJson(
         sharedConfigFile(),
         path.join(dir, ".claude.json"),
@@ -92,6 +138,22 @@ export class WindowAccount implements vscode.Disposable {
     this.configDir = dir;
     process.env.CLAUDE_CONFIG_DIR = dir;
     this.credentials.setWindowConfigDir(dir);
+    this.context.environmentVariableCollection.replace("CLAUDE_CONFIG_DIR", dir);
+
+    // Claude Code also activates for a restored chat panel; if it already ran, it
+    // started its sessions without the variable.
+    if (vscode.extensions.getExtension(CLAUDE_CODE_EXTENSION)?.isActive) {
+      void vscode.window
+        .showWarningMessage(
+          "Claude Code started before this window's account was applied. Reload the window so it uses the account.",
+          "Reload now"
+        )
+        .then((choice) => {
+          if (choice === "Reload now") {
+            void vscode.commands.executeCommand("workbench.action.reloadWindow");
+          }
+        });
+    }
   }
 
   /**
@@ -105,16 +167,13 @@ export class WindowAccount implements vscode.Disposable {
     if (this.hasWorkspace()) {
       await this.context.workspaceState.update(ASSIGNED_KEY, id);
     } else {
-      await this.context.globalState.update(PENDING_KEY, { id, key: "", at: Date.now() } satisfies PendingAssignment);
+      this.writePending({ id: id ?? null, at: Date.now(), ttlMs: ASSIGN_TTL_MS, scope: "folderless" });
     }
   }
 
-  /**
-   * Hands an assignment to the next window that opens without a folder (a new window
-   * started from here). The new window picks it up when it activates.
-   */
-  async handOverToNewWindow(id: string): Promise<void> {
-    await this.context.globalState.update(PENDING_KEY, { id, key: "", at: Date.now() } satisfies PendingAssignment);
+  /** Hands an account to the next window that opens without a folder (see accountWindow.ts). */
+  handOverToNewWindow(id: string): void {
+    this.writePending({ id, at: Date.now(), ttlMs: ASSIGN_TTL_MS, scope: "folderless" });
   }
 
   /** Merges this window's `.claude.json` changes into the shared file. Synchronous. */
@@ -141,32 +200,105 @@ export class WindowAccount implements vscode.Disposable {
       clearInterval(this.timer);
     }
     this.flush();
+    if (this.assignedId && !this.hasWorkspace()) {
+      // An empty window that opens a folder restarts its extension host; the new host
+      // (if it starts within seconds) carries on with this window's account.
+      this.writePending({ id: this.assignedId, at: Date.now(), ttlMs: CONTINUE_TTL_MS, scope: "any" });
+    }
   }
 
   private hasWorkspace(): boolean {
     return Boolean(vscode.workspace.workspaceFile) || (vscode.workspace.workspaceFolders?.length ?? 0) > 0;
   }
 
-  private takePending(): string | undefined {
-    if (this.hasWorkspace()) {
-      return undefined;
-    }
-    const pending = this.context.globalState.get<PendingAssignment>(PENDING_KEY);
-    if (!pending) {
-      return undefined;
-    }
-    void this.context.globalState.update(PENDING_KEY, undefined);
-    return Date.now() - pending.at <= PENDING_MAX_AGE_MS && pending.key === "" ? pending.id : undefined;
+  private pendingDir(): string {
+    return path.join(this.context.globalStorageUri.fsPath, PENDING_DIR);
   }
 
-  /** claudeCode.environmentVariables is applied on top of the process environment. */
+  private writePending(record: PendingAssignment): void {
+    try {
+      fs.mkdirSync(this.pendingDir(), { recursive: true });
+      const file = path.join(this.pendingDir(), `${crypto.randomUUID()}.json`);
+      fs.writeFileSync(`${file}.tmp`, JSON.stringify(record), { mode: 0o600 });
+      fs.renameSync(`${file}.tmp`, file);
+    } catch {
+      /* without it the window just starts on the shared login */
+    }
+  }
+
+  /**
+   * Takes the oldest pending assignment this window may have. `undefined` when there is
+   * none; `null` when the assignment says "shared login". Only a host that started after
+   * the record was written can take it, so windows restored at startup never do.
+   */
+  private claimPending(): string | null | undefined {
+    const dir = this.pendingDir();
+    let names: string[];
+    try {
+      names = fs.readdirSync(dir).filter((n) => n.endsWith(".json"));
+    } catch {
+      return undefined;
+    }
+    const now = Date.now();
+    const records: Array<{ file: string; record: PendingAssignment }> = [];
+    for (const name of names) {
+      const file = path.join(dir, name);
+      const record = readJsonObject(file) as unknown as PendingAssignment | undefined;
+      if (!record || typeof record.at !== "number" || now - record.at > (record.ttlMs ?? 0)) {
+        try {
+          fs.rmSync(file, { force: true });
+        } catch {
+          /* best effort */
+        }
+        continue;
+      }
+      records.push({ file, record });
+    }
+    records.sort((a, b) => a.record.at - b.record.at);
+    for (const { file, record } of records) {
+      if (this.hostStartedAt < record.at - 2000) {
+        continue; // this window was there before the record: not meant for it
+      }
+      if (record.scope === "folderless" && this.hasWorkspace()) {
+        continue;
+      }
+      const claimed = `${file}.claimed-${process.pid}`;
+      try {
+        fs.renameSync(file, claimed); // only one claimant wins
+      } catch {
+        continue;
+      }
+      try {
+        fs.rmSync(claimed, { force: true });
+      } catch {
+        /* best effort */
+      }
+      return record.id;
+    }
+    return undefined;
+  }
+
+  /**
+   * CLAUDE_CONFIG_DIR set by claudeCode.environmentVariables or by Claude Code's own
+   * settings.json (`env`, linked into every account dir) is applied on top of the
+   * process environment and would send every window to the same place.
+   */
   private warnAboutOverride(): void {
     const vars = vscode.workspace
       .getConfiguration("claudeCode")
       .get<Array<{ name?: string }>>("environmentVariables", []);
-    if (Array.isArray(vars) && vars.some((v) => v?.name === "CLAUDE_CONFIG_DIR")) {
+    let overridden = Array.isArray(vars) && vars.some((v) => v?.name === "CLAUDE_CONFIG_DIR");
+    let where = "claudeCode.environmentVariables";
+    if (!overridden) {
+      const env = readJsonObject(path.join(sharedConfigDir(), "settings.json"))?.env;
+      if (env && typeof env === "object" && "CLAUDE_CONFIG_DIR" in (env as Record<string, unknown>)) {
+        overridden = true;
+        where = `${path.join(sharedConfigDir(), "settings.json")} (env)`;
+      }
+    }
+    if (overridden) {
       void vscode.window.showWarningMessage(
-        "claudeCode.environmentVariables sets CLAUDE_CONFIG_DIR, which overrides the account of each window. " +
+        `${where} sets CLAUDE_CONFIG_DIR, which overrides the account of each window. ` +
           "Remove it to use a different account per window."
       );
     }

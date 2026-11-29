@@ -3,7 +3,7 @@ import { AccountStore } from "../accountStore";
 import { hasUsableOAuthCreds } from "../credentialValidation";
 import { identityLabel } from "../identity";
 import { requiresProfileReauthorization } from "../oauth";
-import { nameTone, nameToneDescription } from "../tone";
+import { nameTone, nameToneDescription, toneOfPercent } from "../tone";
 import { ClaudeAuthIdentity } from "../types";
 
 /**
@@ -86,8 +86,11 @@ export class StatusBarController {
     // when a model limit such as Fable is used up; red (on the error background) once the 5h
     // or the general weekly limit is used up, since Claude then refuses sessions.
     const tone = nameTone(account);
-    this.item.color =
-      tone === undefined ? undefined : new vscode.ThemeColor(tone === "ok" ? "charts.green" : "charts.red");
+    // warnThresholdPercent: the 5h usage turns the text orange/red before the limit is used up.
+    const warn = vscode.workspace.getConfiguration("claudeVscodeAccountManager").get<number>("warnThresholdPercent", 80);
+    const level = tone === "ok" && typeof session === "number" ? toneOfPercent(session, warn) : "ok";
+    const colorId = tone === "danger" || level === "danger" ? "charts.red" : level === "warn" ? "charts.orange" : "charts.green";
+    this.item.color = tone === undefined ? undefined : new vscode.ThemeColor(colorId);
     this.item.backgroundColor =
       tone === "danger" ? new vscode.ThemeColor("statusBarItem.errorBackground") : undefined;
   }

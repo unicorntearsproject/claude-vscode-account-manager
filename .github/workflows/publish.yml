@@ -60,9 +60,8 @@ jobs:
 
       - run: npm run typecheck
 
-      # One check ("the gap can be changed") is timing-sensitive and fails now and then; retry once.
       - name: Smoke tests
-        run: npm run test:smoke || { echo "::warning::Smoke tests failed; retrying once"; npm run test:smoke; }
+        run: npm run test:smoke
 
       - name: Build package
         run: npm run build:vsix

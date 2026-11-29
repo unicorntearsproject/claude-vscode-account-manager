@@ -25,12 +25,20 @@ much of every account's limits is left, and let the extension tell you which acc
   before it reset, per account, per limit, and over time.
 - **Plan ahead.** The availability calendar shows when each account was, and will be, usable, by
   week or hour by hour.
-- **One window per account.** Open the same project in separate VS Code windows, each logged in
-  to a different account.
+- **One account per window.** Run windows on different projects, each on its own account, at the
+  same time. (VS Code opens a folder in only one window, so two windows on one project is not
+  possible.)
 - **Private by design.** No telemetry. Network requests go only to Anthropic, and saved accounts
   stay in VS Code's encrypted SecretStorage.
 
 ## Install
+
+> **The extension ID changed in 2.0.0, and your data does not carry over.** This extension is
+> `unicorntearsproject.claude-vscode-account-manager`; the earlier versions were published under
+> another ID. VS Code keeps saved accounts, tokens and settings per extension ID, so a fresh install
+> starts empty. To move over: in the **old** extension run **Back up account list**, install this
+> one, then run **Restore account list from backup** (backups made by the old extension can be
+> restored here). Then uninstall the old extension so only one runs. There is no automatic import.
 
 Build the `.vsix` and install it into VS Code (`npm install` first; needs [Node.js](https://nodejs.org/) 18+):
 
@@ -200,15 +208,25 @@ All settings start with `claudeVscodeAccountManager.`.
 | `usageHistory.enabled` | `false` | Collect usage history for analytics and the calendar |
 | `usageHistory.intervalSeconds` | `60` | Seconds between usage readings (minimum 60) |
 | `usageHistory.retentionDays` | `90` | Days of usage history to keep |
-| `credentialsPath` | `""` | Custom path to `.credentials.json` (empty means `~/.claude/.credentials.json`). On macOS its folder selects Claude Code's Keychain item |
+| `credentialsPath` | `""` | Custom path to `.credentials.json` (empty means `~/.claude/.credentials.json`). On macOS its folder selects Claude Code's Keychain item. Not used by windows on their own account |
 | `claudeCommand` | `claude` | The Claude Code CLI command; use the full path if VS Code can't find it |
+| `sayHiModel` / `sayHiPrompt` / `sayHiTimeoutSeconds` | `haiku` / `Hi` / `120` | Model, prompt and time limit of **Say Hi** warmups, which run `claude -p` in a neutral empty folder, never in your workspace |
+
+`credentialsPath`, `claudeCommand`, `sayHiModel` and `sayHiPrompt` choose what the extension runs
+or writes, so they are **machine-scoped**: only your user settings apply, and a workspace's
+`.vscode/settings.json` cannot set them. They are also on the extension's list of restricted
+settings for Restricted Mode (untrusted workspaces).
 
 ## How it works
 
-- **Switching** replaces Claude Code's stored login and the cached account in `~/.claude.json`.
-  The login is `~/.claude/.credentials.json` on Windows and Linux, and the `Claude Code-credentials`
-  item in the login Keychain on macOS. A backup copy makes the switch undoable. Saved accounts are
-  kept in VS Code's encrypted SecretStorage.
+- **Switching** assigns the window you use it in to the chosen account; it does not rewrite the
+  shared `~/.claude` login or `~/.claude.json`, and it keeps no backup file. Each saved account has
+  its own Claude config folder (in the extension's storage) holding that account's login, and the
+  window's Claude Code is pointed at it through `CLAUDE_CONFIG_DIR`. Everything else in the config
+  folder is linked to the shared `~/.claude`. After the reload Claude Code starts on that account.
+  Windows you never switched keep using the shared login. Saved accounts are kept in VS Code's
+  encrypted SecretStorage. Details: [docs/per-window-accounts.md](docs/per-window-accounts.md) and
+  [One account per window](#one-account-per-window).
 - **Usage** comes from Anthropic's unofficial usage endpoint, the same source as `/usage`. Because
   it is rate-limited, checks run every 240 seconds by default, plus any manual refresh. Accounts
   are checked one at a time with a 2-second pause between requests (`requestDelaySeconds`), and an
@@ -246,19 +264,43 @@ keeps its own. Nothing special to launch, no settings to edit.
   Because it is a copy, something changed in one window shows up in another one when that window
   next starts, not live. See [docs/per-window-accounts.md](docs/per-window-accounts.md).
 - **A window you never switched** keeps using the shared login (`~/.claude`), exactly as before.
-- **Undo** (in the **⋯** menu) puts the window back on the account it had before.
-- The extension won't put one account in two windows, because both would spend the same refresh token.
-- A window without a folder remembers its account for the reload that Switch asks for; open a folder
-  to make the choice stick across later reloads.
-- It needs `CLAUDE_CONFIG_DIR` to be free: if `claudeCode.environmentVariables` sets it, remove that.
+- **Undo** puts the window back on the account it had before: choose **Undo last switch in this
+  window** in the **⋯** menu of the window's active account, or run `Claude: Undo last switch in this window`.
+- **Terminals follow the window.** Integrated terminals in a switched window get the same
+  `CLAUDE_CONFIG_DIR`, so `claude` there uses the window's account. In such a window, **Log in**
+  does not replace anything: it adds or refreshes a saved account in its own folder, and you use
+  **Switch** to move to it. (In a window you never switched, Log in replaces the shared login, as before.)
+- **One account, one window.** The extension won't put one account in two windows, because both
+  would spend the same refresh token. If the account already owns the shared login, Switch uses that
+  login instead of making a second copy. Whenever the same account's login sits in two folders, the
+  newest token is written to both.
+- **Folders and reloads.** A window with a folder remembers its account for that workspace. A window
+  with no folder keeps it through the reload Switch asks for, and through opening a folder in it right
+  away; a plain reload later puts it back on the shared login.
+- **Not shared between accounts:** the login itself, which includes MCP server sign-ins (they live
+  next to the token), and the account-specific parts of `.claude.json` (plan, usage, feature flags,
+  model access). MCP servers that need to sign in must be signed in once per account.
+- `credentialsPath` is ignored in a window on its own account; the shared folder is the one Claude
+  Code uses by default (or `CLAUDE_CONFIG_DIR` as it was when VS Code started).
+- It needs `CLAUDE_CONFIG_DIR` to be free: if `claudeCode.environmentVariables` or the `env` section
+  of Claude Code's `settings.json` sets it, the extension warns, and every window would go to that folder.
+- **Restricted Mode:** the extension runs with limits in an untrusted workspace; the accounts of that
+  window are applied as usual.
 
 ### Backup and restore
 
 **Back up** and **Restore** live in the panel's **⋯** menu. The backup is a ZIP encrypted with
-AES-256 and your password, so 7-Zip can open it too. It also stores your panel choices and settings
-(except `credentialsPath`).
+AES-256 (WinZip AES) and your password, so 7-Zip can open it too. It also stores your panel choices
+and settings (except `credentialsPath` and `claudeCommand`, which stay on each machine). The file is
+written readable by you only.
 
 - **It contains login tokens.** Anyone with the file and the password can use those accounts.
+- **Choose a long password (at least 12 characters).** The ZIP format derives the key from the
+  password with PBKDF2-SHA1 and a fixed 1000 iterations, and the zip library the extension uses
+  cannot raise that, so the password's strength is what keeps the file safe from offline guessing.
+  Store the file somewhere only you can read.
+- Restoring checks every account in the file: a profile id that is not a UUID is replaced by a new
+  one, and credentials of the wrong shape are dropped (that account then needs reauthorization).
 - Restoring merges into the current list: it adds missing accounts and uses the backup's tokens
   only when they are newer.
 - Tokens in an old backup may already be spent. Use **Reauthorize** on those accounts.
@@ -302,11 +344,14 @@ Requires [Node.js](https://nodejs.org/) 18+ and VS Code 1.85+. Run `npm install`
 | `npm run compile` / `watch` | Development build, once or on every change |
 | `npm run package` | Minified production build |
 | `npm run typecheck` | Type-check with `tsc` (the build itself doesn't) |
-| `npm run test:smoke` | Run the tests |
+| `npm run test:smoke` | Run the tests (`test/smoke.ts` and every `test/*.spec.ts`) |
 | `npm run build:vsix` | Build the installable `.vsix` |
 | `npm run install:vsix` | Install the built `.vsix` into VS Code |
 | `npm run deploy` | Build and install in one step |
 | `npm run prepublish:check` | Type-check and run the tests, as the publish workflow does |
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs the type-check and the tests on every
+push and pull request, on Ubuntu and Windows.
 
 - **Run and debug:** open the folder and press **F5** to start an Extension Development Host. Run
   **Developer: Reload Window** there after changes, and **Developer: Open Webview Developer Tools**
@@ -351,13 +396,14 @@ To publish to [Open VSX](https://open-vsx.org/) as well, run `npx ovsx publish -
 
 Written by unicorntearsproject and Claude (Anthropic's AI model, through Claude Code).
 
-This is a fork of a fork:
+This is a fork of a fork, and most of what you see in the panel comes from the middle project:
 
 1. [KrzysztofZander/claude-account-switcher](https://github.com/KrzysztofZander/claude-account-switcher)
    by Krzysztof Zander (MIT): the original account-switching core.
 2. [tursoft/account-manager-for-claude](https://github.com/tursoft/account-manager-for-claude)
-   by Muhammet Turşak (MIT): the redesigned panel, usage analytics, availability calendar and
-   account proposals. This project continues from its `fix/settings-save-error` branch at
+   by Muhammet Turşak (tursoft, MIT), who wrote the redesigned panel, the usage analytics, the
+   availability calendar, account proposals, tags, automatic switching and the settings panel
+   (118 of the 126 commits in that history). This project continues from its `fix/settings-save-error` branch at
    version 1.1.3 (commit `9f911dd`), which added automatic switching, a settings panel and tags.
 3. This project: one account per window, the rename, and everything after. It is developed
    independently and is not affiliated with either project above.

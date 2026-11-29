@@ -1,3 +1,6 @@
+import * as crypto from "crypto";
+import * as fs from "fs";
+import * as path from "path";
 import {
   configure,
   TextReader,
@@ -21,7 +24,12 @@ const FORMAT = "claude-vscode-account-manager-backup";
 const LEGACY_FORMAT = "tursoft-claude-switcher-backup";
 const FORMAT_VERSION = 1;
 const ENTRY_NAME = "accounts.json";
-export const MIN_BACKUP_PASSWORD_LENGTH = 8;
+/**
+ * The ZIP format's AES key derivation (WinZip AE-2, PBKDF2-HMAC-SHA1 with 1000 iterations) is
+ * fixed by the format and @zip.js/zip.js has no option to raise it, so the password is the
+ * only real protection: require a long one.
+ */
+export const MIN_BACKUP_PASSWORD_LENGTH = 12;
 
 // The extension host has no Web Workers; run compression inline.
 configure({ useWebWorkers: false });
@@ -61,6 +69,9 @@ export async function createBackupZip(
   extensionVersion?: string,
   settings?: BackupSettings
 ): Promise<Uint8Array> {
+  if (password.length < MIN_BACKUP_PASSWORD_LENGTH) {
+    throw new BackupError(`Use a password of at least ${MIN_BACKUP_PASSWORD_LENGTH} characters.`);
+  }
   const file: BackupFile = {
     format: FORMAT,
     version: FORMAT_VERSION,
@@ -119,10 +130,13 @@ export async function readBackupZip(data: Uint8Array, password: string): Promise
   if (typeof parsed.version !== "number" || parsed.version > FORMAT_VERSION) {
     throw new BackupError("The backup was made by a newer version of the extension; update it first.");
   }
-  const accounts = parsed.accounts.filter(
-    (a): a is BackupEntry =>
-      Boolean(a && a.profile && typeof a.profile.id === "string" && typeof a.profile.label === "string")
-  );
+  const accounts: BackupEntry[] = [];
+  for (const raw of parsed.accounts) {
+    const entry = sanitizeEntry(raw);
+    if (entry) {
+      accounts.push(entry);
+    }
+  }
   const settings = isRecord(parsed.settings)
     ? {
         view: isRecord(parsed.settings.view) ? parsed.settings.view : undefined,
@@ -134,4 +148,68 @@ export async function readBackupZip(data: Uint8Array, password: string): Promise
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isUuid(value: unknown): value is string {
+  return typeof value === "string" && UUID_RE.test(value);
+}
+
+/** True for a credentials object with string tokens and a numeric expiry. */
+export function hasCredsShape(creds: unknown): creds is OAuthCreds {
+  if (!isRecord(creds)) {
+    return false;
+  }
+  return (
+    typeof creds.accessToken === "string" &&
+    typeof creds.refreshToken === "string" &&
+    typeof creds.expiresAt === "number" &&
+    Number.isFinite(creds.expiresAt) &&
+    (creds.scopes === undefined || (Array.isArray(creds.scopes) && creds.scopes.every((x) => typeof x === "string")))
+  );
+}
+
+/**
+ * Checks the shape of one restored account; the file is untrusted. A profile id becomes a
+ * directory name, so anything but a UUID is replaced by a fresh one (a crafted id such as
+ * "../../.claude" never reaches a path). Credentials of the wrong shape are dropped (the
+ * account then needs reauthorization); an entry without a usable profile is skipped.
+ */
+export function sanitizeEntry(raw: unknown): BackupEntry | undefined {
+  if (!isRecord(raw) || !isRecord(raw.profile)) {
+    return undefined;
+  }
+  const p = raw.profile;
+  if (typeof p.id !== "string" || typeof p.label !== "string") {
+    return undefined;
+  }
+  const profile = { ...p, id: isUuid(p.id) ? p.id : crypto.randomUUID() } as unknown as AccountProfile;
+  const creds = raw.creds === null || raw.creds === undefined ? null : hasCredsShape(raw.creds) ? raw.creds : null;
+  return { profile, creds };
+}
+
+/**
+ * Writes backup bytes to a local file that only the owner can read (0600): the tmp file is
+ * created with that mode, then renamed over the target, so an existing file's wider mode
+ * is not kept either.
+ */
+export function writeBackupFile(filePath: string, data: Uint8Array): void {
+  const tmp = path.join(path.dirname(filePath), `.${path.basename(filePath)}.${process.pid}.tmp`);
+  try {
+    fs.writeFileSync(tmp, data, { mode: 0o600 });
+    try {
+      fs.chmodSync(tmp, 0o600);
+    } catch {
+      // Windows and some filesystems ignore modes.
+    }
+    fs.renameSync(tmp, filePath);
+  } catch (e) {
+    try {
+      fs.rmSync(tmp, { force: true });
+    } catch {
+      // ignore
+    }
+    throw e;
+  }
 }

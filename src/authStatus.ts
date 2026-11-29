@@ -55,13 +55,35 @@ function runClaudeStatus(
   configDir: string | undefined
 ): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    const child = spawn(...buildSpawnArgs(command, ["auth", "status", "--json"]), {
+    let spawnArgs: [string, string[]];
+    try {
+      spawnArgs = buildSpawnArgs(command, ["auth", "status", "--json"]);
+    } catch (e) {
+      resolve({ code: -1, stdout: "", stderr: (e as Error).message });
+      return;
+    }
+    const child = spawn(...spawnArgs, {
       env: configDir ? claudeSpawnEnv(configDir) : process.env,
       shell: false,
       windowsHide: true,
+      // cmd.exe needs the line as written, Node's own quoting would break it.
+      windowsVerbatimArguments: process.platform === "win32" && spawnArgs[0] === "cmd.exe",
     });
     let stdout = "";
     let stderr = "";
+    let settled = false;
+    const done = (r: { code: number | null; stdout: string; stderr: string }) => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(killTimer);
+        resolve(r);
+      }
+    };
+    // A hung CLI must not block identify/switch forever.
+    const killTimer = setTimeout(() => {
+      child.kill();
+      done({ code: -1, stdout, stderr: stderr || `claude auth status timed out after ${STATUS_TIMEOUT_MS / 1000}s` });
+    }, STATUS_TIMEOUT_MS);
 
     child.stdout?.on("data", (d) => {
       stdout += d.toString("utf8");
@@ -70,16 +92,18 @@ function runClaudeStatus(
       stderr += d.toString("utf8");
     });
     child.on("error", (e) => {
-      resolve({ code: -1, stdout, stderr: e.message });
+      done({ code: -1, stdout, stderr: e.message });
     });
     child.on("close", (code) => {
-      resolve({ code, stdout, stderr });
+      done({ code, stdout, stderr });
     });
   });
 }
 
-function buildSpawnArgs(command: string, args: string[]): [string, string[]] {
-  if (process.platform !== "win32") {
+const STATUS_TIMEOUT_MS = 20_000;
+
+export function buildSpawnArgs(command: string, args: string[], platform: string = process.platform): [string, string[]] {
+  if (platform !== "win32") {
     return [command, args];
   }
 
@@ -88,7 +112,8 @@ function buildSpawnArgs(command: string, args: string[]): [string, string[]] {
   }
 
   const line = ["call", quoteCmdArg(command), ...args.map(quoteCmdArg)].join(" ");
-  return ["cmd.exe", ["/d", "/c", line]];
+  // /s strips exactly the outer quotes, so the inner ones stay as written.
+  return ["cmd.exe", ["/d", "/s", "/c", `"${line}"`]];
 }
 
 function isWindowsShellScript(command: string): boolean {
@@ -96,8 +121,12 @@ function isWindowsShellScript(command: string): boolean {
   return ext === ".cmd" || ext === ".bat";
 }
 
-function quoteCmdArg(arg: string): string {
-  return `"${arg.replace(/"/g, '\\"')}"`;
+/** cmd.exe quoting: inside "..." only `%` (expanded) and `"` are special, so refuse them. */
+export function quoteCmdArg(arg: string): string {
+  if (/["%\r\n]/.test(arg)) {
+    throw new Error("Refusing to run a command with a quote, percent sign or newline in it through cmd.exe.");
+  }
+  return `"${arg}"`;
 }
 
 function nonEmpty(value: unknown): string | undefined {

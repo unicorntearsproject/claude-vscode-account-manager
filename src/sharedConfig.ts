@@ -27,6 +27,48 @@ export function isAccountOnlyEntry(name: string): boolean {
   );
 }
 
+const ACCOUNT_KEYS = new Set([
+  "oauthAccount",
+  "hasAvailableSubscription",
+  "modelAccessCache",
+  "orgModelDefaultCache",
+  "passesEligibilityCache",
+  "passesLastSeenRemaining",
+  "groveConfigCache",
+  "penguinModeOrgEnabled",
+  "subscriptionNoticeCount",
+  "customApiKeyResponses",
+  "apiCreditLinkStatusCache",
+  "clientDataCacheSlots",
+  "claudeAiMcpEverConnected",
+  "mcpNeedsAuthNoticed",
+]);
+
+/**
+ * Keys of `.claude.json` that describe the account (plan, usage, feature flags, model
+ * access, connector state) rather than the user's preferences. They stay in the
+ * account's own file: merged into the shared one they would show one account's plan
+ * and model access in every other account.
+ */
+export function isAccountSpecificKey(key: string): boolean {
+  return (
+    ACCOUNT_KEYS.has(key) ||
+    key.startsWith("cached") ||
+    key.startsWith("additionalModel") ||
+    key.startsWith("bridgeOauthDead") ||
+    /Cache(s|Slots)?$/.test(key)
+  );
+}
+
+function splitAccountKeys(doc: Json): { shared: Json; own: Json } {
+  const shared: Json = {};
+  const own: Json = {};
+  for (const [key, value] of Object.entries(doc)) {
+    (isAccountSpecificKey(key) ? own : shared)[key] = value;
+  }
+  return { shared, own };
+}
+
 export interface LinkResult {
   linked: number;
   /** Entries the account dir already holds as real files or folders; they stay unshared. */
@@ -68,7 +110,7 @@ export function linkSharedEntries(sharedDir: string, accountDir: string): LinkRe
       } catch {
         /* replaced below */
       }
-      if (current === source) {
+      if (current === source || samePath(current, source)) {
         continue;
       }
       try {
@@ -98,6 +140,13 @@ export function linkSharedEntries(sharedDir: string, accountDir: string): LinkRe
     }
   }
   return result;
+}
+
+/** Same location, ignoring the form a link target was written in (junctions add `\\?\\`, trailing slashes). */
+function samePath(a: string, b: string): boolean {
+  const clean = (p: string) => path.normalize(p.replace(/^\\\\\?\\/, "")).replace(/[\\/]+$/, "");
+  const [x, y] = [clean(a), clean(b)];
+  return process.platform === "win32" ? x.toLowerCase() === y.toLowerCase() : x === y;
 }
 
 function safeReaddir(dir: string): string[] {
@@ -153,7 +202,14 @@ export function readJsonObject(file: string): Json | undefined {
   }
 }
 
-function writeJsonAtomic(file: string, value: Json): void {
+function writeJsonAtomic(requested: string, value: Json): void {
+  // A dotfiles setup may symlink ~/.claude.json: write the file it points to, keep the link.
+  let file = requested;
+  try {
+    file = fs.realpathSync(requested);
+  } catch {
+    /* not there yet */
+  }
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
   fs.writeFileSync(tmp, JSON.stringify(value, null, 2), { encoding: "utf8", mode: 0o600 });
@@ -169,7 +225,8 @@ function writeJsonAtomic(file: string, value: Json): void {
 export function seedClaudeJson(sharedFile: string, accountFile: string, oauthAccount: unknown): Json {
   const shared = readJsonObject(sharedFile);
   const own = readJsonObject(accountFile);
-  const seed: Json = { ...(shared ?? own ?? {}) };
+  // Preferences come from the shared file, the account's caches from its own earlier file.
+  const seed: Json = { ...splitAccountKeys(shared ?? own ?? {}).shared, ...splitAccountKeys(own ?? {}).own };
   delete seed.oauthAccount;
   if (isObject(oauthAccount)) {
     seed.oauthAccount = oauthAccount;
@@ -190,21 +247,82 @@ export function mergeBackClaudeJson(sharedFile: string, accountFile: string, bas
   if (!mine) {
     return undefined;
   }
-  const theirs = readJsonObject(sharedFile);
-  if (!theirs && fs.existsSync(sharedFile)) {
-    return undefined; // being rewritten right now: try again next time
+  const done = withFileLockSync(`${sharedFile}.account-manager.lock`, () => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const before = statKey(sharedFile);
+      const theirs = readJsonObject(sharedFile);
+      if (!theirs && fs.existsSync(sharedFile)) {
+        return false; // being rewritten right now: try again next time
+      }
+      const target = theirs ?? {};
+      const merged = theirs
+        ? threeWayMerge(splitAccountKeys(base).shared, splitAccountKeys(mine).shared, splitAccountKeys(target).shared)
+        : splitAccountKeys(mine).shared; // no shared file yet: this window's preferences are all there is
+      for (const [key, value] of Object.entries(splitAccountKeys(target).own)) {
+        merged[key] = value; // the shared file's own account caches stay as they are
+      }
+      if (deepEqual(merged, target)) {
+        return true;
+      }
+      if (statKey(sharedFile) !== before) {
+        continue; // Claude Code wrote it while we merged: merge again on top of that
+      }
+      writeJsonAtomic(sharedFile, merged);
+      return true;
+    }
+    return false;
+  });
+  return done ? mine : undefined;
+}
+
+function statKey(file: string): string {
+  try {
+    const st = fs.statSync(file);
+    return `${st.mtimeMs}:${st.size}`;
+  } catch {
+    return "missing";
   }
-  const strip = (doc: Json): Json => {
-    const { oauthAccount: _ignored, ...rest } = doc;
-    return rest;
-  };
-  const target = theirs ?? {};
-  const merged = threeWayMerge(strip(base), strip(mine), strip(target));
-  if (isObject(target.oauthAccount)) {
-    merged.oauthAccount = target.oauthAccount;
+}
+
+const LOCK_STALE_MS = 30_000;
+const LOCK_WAIT_MS = 3_000;
+
+/**
+ * A lock between windows (mkdir is atomic) for the merge, which has to run synchronously
+ * because it also runs while the extension shuts down. `undefined`-like failure: false.
+ */
+function withFileLockSync(lockDir: string, action: () => boolean): boolean {
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  const sleeper = new Int32Array(new SharedArrayBuffer(4));
+  while (true) {
+    try {
+      fs.mkdirSync(lockDir);
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") {
+        return false;
+      }
+      try {
+        if (Date.now() - fs.statSync(lockDir).mtimeMs > LOCK_STALE_MS) {
+          fs.rmdirSync(lockDir); // left by a window that died mid-merge
+          continue;
+        }
+      } catch {
+        continue; // released in the meantime
+      }
+      if (Date.now() > deadline) {
+        return false;
+      }
+      Atomics.wait(sleeper, 0, 0, 50);
+    }
   }
-  if (!deepEqual(merged, target)) {
-    writeJsonAtomic(sharedFile, merged);
+  try {
+    return action();
+  } finally {
+    try {
+      fs.rmdirSync(lockDir);
+    } catch {
+      /* already gone */
+    }
   }
-  return mine;
 }

@@ -29,7 +29,8 @@ export interface BrowserAuthorizationResult {
 
 /** Browser OAuth login used when the local Claude Code CLI is unavailable. */
 export class BrowserOAuthLogin {
-  async authorize(openBrowser: (url: string) => Thenable<boolean>): Promise<BrowserAuthorizationResult> {
+  /** `signal` lets the caller cancel the wait for the browser (e.g. a progress notification's cancel button). */
+  async authorize(openBrowser: (url: string) => Thenable<boolean>, signal?: AbortSignal): Promise<BrowserAuthorizationResult> {
     let callback: Awaited<ReturnType<typeof createCallbackServer>> | undefined;
     try {
       const verifier = createCodeVerifier();
@@ -41,7 +42,7 @@ export class BrowserOAuthLogin {
         return { ok: false, error: "Could not open the browser for Claude authorization." };
       }
 
-      const code = await callback.waitForCode();
+      const code = await callback.waitForCode(signal);
       const tokenResponse = await exchangeAuthorizationCode(code, state, verifier.value, callback.port);
       const parsed = parseBrowserTokenResponse(tokenResponse);
       if (!parsed.creds) {
@@ -124,6 +125,7 @@ async function exchangeAuthorizationCode(
       code_verifier: codeVerifier,
       state,
     }),
+    signal: AbortSignal.timeout(15_000),
   });
   if (!response.ok) {
     const body = await response.text().catch(() => "");
@@ -134,7 +136,7 @@ async function exchangeAuthorizationCode(
 
 function createCallbackServer(expectedState: string): Promise<{
   port: number;
-  waitForCode: () => Promise<string>;
+  waitForCode: (signal?: AbortSignal) => Promise<string>;
   close: () => void;
 }> {
   return new Promise((resolve, reject) => {
@@ -154,9 +156,9 @@ function createCallbackServer(expectedState: string): Promise<{
       const code = url.searchParams.get("code");
       const error = url.searchParams.get("error");
       if (state !== expectedState) {
+        // Ignore it: any local process could send a stray request and abort the login otherwise.
         response.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
         response.end("<h2>Authorization failed: invalid state.</h2>");
-        settleError?.(new Error("Authorization callback state did not match."));
         return;
       }
       if (error || !code) {
@@ -186,10 +188,18 @@ function createCallbackServer(expectedState: string): Promise<{
       }
       resolve({
         port: address.port,
-        waitForCode: () =>
-          codePromise.finally(() => {
+        waitForCode: (signal) => {
+          const onAbort = () => settleError?.(new Error("Browser authorization was cancelled."));
+          if (signal?.aborted) {
+            onAbort();
+          } else {
+            signal?.addEventListener("abort", onAbort, { once: true });
+          }
+          return codePromise.finally(() => {
             clearTimeout(timeout);
-          }),
+            signal?.removeEventListener("abort", onAbort);
+          });
+        },
         close: () => {
           clearTimeout(timeout);
           server.close();

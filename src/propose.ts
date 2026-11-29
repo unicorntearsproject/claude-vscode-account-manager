@@ -1,3 +1,5 @@
+import { isModelLimit } from "./tone";
+
 /**
  * Proposes accounts to switch to for a limit. Capacity that is not used before a limit
  * resets is lost, so the order is urgency first: how much of the limit is available per
@@ -70,9 +72,17 @@ function windowOf(acc: ProposeAccount, kind: string): ProposeWindow | undefined 
   return (acc.windows || []).find((w) => w.kind === kind);
 }
 
-/** An account can be used when its login works and no limit at all is used up. */
-function usable(acc: ProposeAccount): boolean {
-  return !acc.needsReauthorization && (acc.windows || []).length > 0 && !(acc.windows || []).some((w) => w.percent >= 100);
+/**
+ * The used-up limits that make an account useless for `kind`: account-wide ones (5h, weekly
+ * all) always; a model limit (e.g. weekly_fable) only for proposals about that same limit.
+ */
+function blockingWindows(acc: ProposeAccount, kind: string): ProposeWindow[] {
+  return (acc.windows || []).filter((w) => w.percent >= 100 && (!isModelLimit(w.kind) || w.kind === kind));
+}
+
+/** An account can be used when its login works and no limit that matters for `kind` is used up. */
+export function usable(acc: ProposeAccount, kind: string): boolean {
+  return !acc.needsReauthorization && (acc.windows || []).length > 0 && blockingWindows(acc, kind).length === 0;
 }
 
 function resetMs(w: ProposeWindow | undefined): number | null {
@@ -114,7 +124,7 @@ export function fmtWait(ms: number): string {
  * available, then the list order.
  */
 export function rankAccounts(accounts: ProposeAccount[], kind: ProposeFor, now = Date.now()): ProposeAccount[] {
-  const candidates = accounts.filter((a) => !a.excludedFromProposals && usable(a) && windowOf(a, kind));
+  const candidates = accounts.filter((a) => !a.excludedFromProposals && usable(a, kind) && windowOf(a, kind));
   const order = new Map(accounts.map((a, i) => [a.id, i]));
   return candidates.slice().sort((a, b) => {
     const wa = windowOf(a, kind)!;
@@ -190,7 +200,7 @@ export function noProposalReason(accounts: ProposeAccount[], kind: ProposeFor, n
   if (working.length === 0) return `${every} with a ${name} limit has an expired login; reauthorize one first.${note}`;
   // All blocked: say when the first frees up.
   const soonest = working
-    .map((a) => Math.max(...(a.windows || []).filter((w) => w.percent >= 100).map((w) => resetMs(w) ?? Infinity)))
+    .map((a) => Math.max(...blockingWindows(a, kind).map((w) => resetMs(w) ?? Infinity)))
     .filter((t) => Number.isFinite(t))
     .sort((a, b) => a - b)[0];
   if (soonest !== undefined) return `${every} is used up; the first is usable again in ${fmtWait(Math.max(0, soonest - now))}.${note}`;

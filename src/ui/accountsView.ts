@@ -23,6 +23,7 @@ interface CurrentSessionView {
 const ABOUT_LINKS = new Set([
   "https://github.com/unicorntearsproject/claude-vscode-account-manager",
   "https://github.com/KrzysztofZander/claude-account-switcher",
+  "https://github.com/tursoft/account-manager-for-claude",
 ]);
 
 interface ViewWindow {
@@ -62,7 +63,8 @@ export class AccountsViewProvider implements vscode.WebviewViewProvider {
   /** The proposal the extension opened on its own, while it is open. */
   private autoProposal?: AutoProposal;
   /** What the user did with that proposal in the panel. */
-  onAutoProposal?: (action: "switchNow" | "stopCountdown" | "close") => void;
+  /** `proposalId` is the proposal the click was made on; undefined when the page did not say. */
+  onAutoProposal?: (action: "switchNow" | "stopCountdown" | "close", proposalId?: number) => void;
   /** The user included an account in proposals or left it out (after it was saved). */
   onProposalExclusion?: (id: string, excluded: boolean) => void;
 
@@ -177,11 +179,11 @@ export class AccountsViewProvider implements vscode.WebviewViewProvider {
     webviewView.webview.html = this.getHtml(webviewView.webview);
 
     webviewView.webview.onDidReceiveMessage(
-      (msg: { type: string; id?: string; ids?: string[]; url?: string; settings?: unknown; text?: unknown; kind?: unknown; action?: unknown; excluded?: unknown }) => {
+      (msg: { type: string; id?: string; ids?: string[]; url?: string; settings?: unknown; text?: unknown; kind?: unknown; action?: unknown; excluded?: unknown; proposalId?: unknown }) => {
       switch (msg.type) {
         case "autoProposal":
           if (msg.action === "switchNow" || msg.action === "stopCountdown" || msg.action === "close") {
-            this.onAutoProposal?.(msg.action);
+            this.onAutoProposal?.(msg.action, typeof msg.proposalId === "number" ? msg.proposalId : undefined);
           }
           break;
         case "copyName": {
@@ -449,9 +451,13 @@ export class AccountsViewProvider implements vscode.WebviewViewProvider {
         <dd><a href="#" data-link="https://github.com/unicorntearsproject/claude-vscode-account-manager">unicorntearsproject/claude-vscode-account-manager</a></dd>
       </dl>
       <p class="about-fork">
-        Started from
+        Continues
+        <a href="#" data-link="https://github.com/tursoft/account-manager-for-claude">tursoft/account-manager-for-claude</a>
+        by Muhammet Tur&#351;ak (tursoft), who wrote the redesigned panel, usage analytics, availability
+        calendar, account proposals, tags, automatic switching and the settings panel. That project in
+        turn started from
         <a href="#" data-link="https://github.com/KrzysztofZander/claude-account-switcher">KrzysztofZander/claude-account-switcher</a>
-        by Krzysztof Zander. Thanks for the original work!
+        by Krzysztof Zander, the original account-switching core. Thanks to both!
       </p>
       <p class="about-license">MIT License</p>
     </div>

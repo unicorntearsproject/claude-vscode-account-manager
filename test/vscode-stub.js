@@ -4,7 +4,9 @@ const cfg = {
     key === "credentialsPath" ? process.env.TEST_CRED_PATH || "" : def,
 };
 module.exports = {
-  workspace: { getConfiguration: () => cfg },
-  window: { showInformationMessage: async () => "Later" },
+  // workspaceFolders/workspaceFile are plain properties: a test sets them to simulate a window with a folder.
+  workspace: { getConfiguration: () => cfg, workspaceFolders: undefined, workspaceFile: undefined },
+  window: { showInformationMessage: async () => "Later", showWarningMessage: async () => undefined },
+  extensions: { getExtension: () => undefined },
   commands: { executeCommand: async () => undefined },
 };

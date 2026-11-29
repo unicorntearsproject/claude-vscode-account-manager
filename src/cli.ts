@@ -40,9 +40,31 @@ export function missingClaudeCliMessage(): string {
   ].join(" ");
 }
 
+/**
+ * Quotes `command` for typing into an integrated terminal. On Windows that terminal is
+ * usually PowerShell, which needs the call operator (`& 'C:\Program Files\claude.cmd'`)
+ * for a quoted path; cmd.exe takes plain double quotes.
+ */
 export function quoteForTerminal(command: string): string {
-  if (process.platform === "win32") {
-    return command.includes(" ") ? `"${command.replace(/"/g, '\\"')}"` : command;
+  return quoteForShell(command, process.platform, vscode.env?.shell);
+}
+
+/** Pure form of {@link quoteForTerminal}: the platform and the terminal's shell path are arguments. */
+export function quoteForShell(command: string, platform: string, shellPath?: string): string {
+  if (platform === "win32") {
+    const shell = (shellPath ?? "").toLowerCase();
+    // VS Code's default Windows shell is PowerShell, so assume it unless the shell is cmd.
+    const isCmd = /(^|[\\/])cmd(\.exe)?$/.test(shell);
+    if (isCmd) {
+      return command.includes(" ") ? `"${command.replace(/"/g, "")}"` : command;
+    }
+    const isPowerShell = shell === "" || /(powershell|pwsh)/.test(shell);
+    if (isPowerShell) {
+      return command.includes(" ") || /['"]/.test(command)
+        ? `& '${command.replace(/'/g, "''")}'`
+        : command;
+    }
+    // Git Bash, WSL and others: POSIX quoting.
   }
   return command.includes(" ") ? `'${command.replace(/'/g, "'\\''")}'` : command;
 }

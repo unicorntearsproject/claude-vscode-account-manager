@@ -8,6 +8,9 @@
 import { ProposeAccount, ProposeFor, rankAccounts } from "./propose";
 import { UsageSnapshot } from "./types";
 
+/** Reset times of one cycle can differ by sub-second noise between readings. */
+const RESET_JITTER_MS = 5 * 60_000;
+
 export interface AutoSwitchSettings {
   enabled: boolean;
   /** 5h usage (%) from which the next accounts are proposed with a countdown */
@@ -38,7 +41,19 @@ export function proposalTrigger(
     return undefined;
   }
   const before = (kind: string) => previous.windows.find((w) => w.kind === kind)?.percent ?? 0;
-  const crossed = (kind: string, percent: number, at: number) => percent >= at && before(kind) < at;
+  // A new cycle (the limit's reset time moved) starts from zero, so a high reading in it is a
+  // new crossing even if the last cycle ended just as high.
+  const newCycle = (kind: string, resetsAt: string | null) => {
+    const was = previous.windows.find((w) => w.kind === kind)?.resetsAt;
+    const a = was ? Date.parse(was) : NaN;
+    const b = resetsAt ? Date.parse(resetsAt) : NaN;
+    return Number.isFinite(a) && Number.isFinite(b) && Math.abs(b - a) > RESET_JITTER_MS;
+  };
+  const crossed = (kind: string, percent: number, at: number) => {
+    if (percent < at) return false;
+    const resetsAt = next.windows.find((w) => w.kind === kind)?.resetsAt ?? null;
+    return before(kind) < at || newCycle(kind, resetsAt);
+  };
 
   const session = next.windows.find((w) => w.kind === "session");
   if (

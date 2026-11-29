@@ -40,7 +40,7 @@ export class ProfileActivityRegistry implements vscode.Disposable {
   }
 
   /** Protects a profile while a newly opened account window is still starting. */
-  markPending(id: string): void {
+  markPending(id: string): () => void {
     const file = path.join(
       this.leaseDir,
       `pending-${process.pid}-${crypto.randomUUID()}.json`
@@ -51,6 +51,14 @@ export class ProfileActivityRegistry implements vscode.Disposable {
       updatedAt: Date.now(),
       expiresAt: Date.now() + PENDING_MS,
     });
+    // The caller can drop the marker as soon as the window failed to open or finished starting.
+    return () => {
+      try {
+        fs.unlinkSync(file);
+      } catch {
+        /* already absent */
+      }
+    };
   }
 
   /**
@@ -68,6 +76,8 @@ export class ProfileActivityRegistry implements vscode.Disposable {
 
     const now = Date.now();
     let active = false;
+    const pendingFor: string[] = []; // pending markers of this profile
+    let sessionFor = false; // a window already runs it
     for (const name of files) {
       if (!name.endsWith(".json")) {
         continue;
@@ -89,6 +99,20 @@ export class ProfileActivityRegistry implements vscode.Disposable {
       }
       if (lease.profileId === id && !(options.excludeSelf && file === this.sessionPath)) {
         active = true;
+      }
+      if (lease.profileId === id) {
+        if (lease.expiresAt !== undefined) pendingFor.push(file);
+        else sessionFor = true;
+      }
+    }
+    // Once the window is up, its own lease protects the profile; the "starting" marker must not outlive it.
+    if (sessionFor) {
+      for (const file of pendingFor) {
+        try {
+          fs.unlinkSync(file);
+        } catch {
+          /* best effort */
+        }
       }
     }
     return active;

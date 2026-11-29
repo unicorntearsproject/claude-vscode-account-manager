@@ -459,6 +459,10 @@ import { tagHue } from "../src/tags";
     items.push({ icon: "window", label: "Open in new window", run: act("openWindow") });
     if (!acc.isActive) items.push({ icon: "hi", label: "Say Hi (warmup)", run: act("sayHi") });
     items.push({ icon: "refresh", label: "Refresh usage", run: act("refresh") });
+    // Undo belongs to the window, not to a card; it lives in this window's (active) account menu.
+    if (acc.isActive) {
+      items.push({ icon: "swap", label: "Undo last switch in this window", run: () => post("undo") });
+    }
     items.push(null);
     const accounts = state.accounts || [];
     const index = accounts.findIndex((a) => a.id === acc.id);
@@ -1002,7 +1006,7 @@ import { tagHue } from "../src/tags";
 
   const proposeBar = document.getElementById("proposeBar");
   const proposalEl = document.getElementById("proposal");
-  let shownProposal = null; // { kind, automatic }
+  let shownProposal = null; // { kind, automatic, proposalId (automatic ones) }
   // The extension opens a proposal on its own when a limit of the active account runs low
   // (state.autoProposal, see src/autoSwitch.ts); each one opens once, by its id.
   let seenAutoProposal = null;
@@ -1032,16 +1036,21 @@ import { tagHue } from "../src/tags";
   function syncAutoProposal(auto) {
     if (auto && auto.id !== seenAutoProposal) {
       seenAutoProposal = auto.id;
-      shownProposal = { kind: auto.kind, automatic: true };
+      shownProposal = { kind: auto.kind, automatic: true, proposalId: auto.id };
       return true;
     }
     if (!auto && shownProposal && shownProposal.automatic) shownProposal = null;
     return false;
   }
 
+  /** Tells the extension what was done to which proposal, so a click on one that was just replaced is ignored. */
+  function postAutoProposal(action, proposalId) {
+    vscode.postMessage({ type: "autoProposal", action, proposalId });
+  }
+
   /** The user is done with the extension's own proposal on screen: close it there too, which stops its countdown. */
   function closeAutoProposal() {
-    if (shownProposal && shownProposal.automatic) vscode.postMessage({ type: "autoProposal", action: "close" });
+    if (shownProposal && shownProposal.automatic) postAutoProposal("close", shownProposal.proposalId);
   }
 
   /** "Switching to X in 27s" over a draining bar, with Cancel; ticks until the extension switches. */
@@ -1058,7 +1067,8 @@ import { tagHue } from "../src/tags";
     text.append("Switching to ", el("b", "", target ? target.label : "the next account"), when);
     const cancel = el("button", "link-btn", "Cancel");
     cancel.title = "Stay on the current account; the proposal stays open";
-    cancel.addEventListener("click", () => vscode.postMessage({ type: "autoProposal", action: "stopCountdown" }));
+    const countdownProposalId = state.autoProposal ? state.autoProposal.id : undefined;
+    cancel.addEventListener("click", () => postAutoProposal("stopCountdown", countdownProposalId));
     row.append(text, cancel);
     const bar = el("div", "countdown-bar");
     bar.setAttribute("aria-hidden", "true");
@@ -1145,7 +1155,7 @@ import { tagHue } from "../src/tags";
           sw.append(icon("swap"), el("span", "", target ? "Switch now" : "Switch"));
           sw.title = target ? `Switch Claude Code to ${cand.account.label} without waiting` : `Switch Claude Code to ${cand.account.label}`;
           sw.addEventListener("click", () => {
-            if (target) vscode.postMessage({ type: "autoProposal", action: "switchNow" });
+            if (target) postAutoProposal("switchNow", auto ? auto.id : undefined);
             else post("switch", cand.account.id);
             hideProposal();
           });

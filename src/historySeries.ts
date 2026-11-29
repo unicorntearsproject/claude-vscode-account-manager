@@ -7,7 +7,7 @@ import { HISTORY_HEARTBEAT_MS, HistoryPoint } from "./historyTypes";
  */
 
 /** A value older than this is not carried forward: collection was off or failing. */
-export const CARRY_MS = 2 * HISTORY_HEARTBEAT_MS;
+export const CARRY_MS = 2 * HISTORY_HEARTBEAT_MS + 6 * 60_000; // margin: the largest collection interval is 30 min
 
 /** "used" = percent of the limit used; "available" = percent of it still left (100 minus used). */
 export type SeriesMode = "used" | "available";

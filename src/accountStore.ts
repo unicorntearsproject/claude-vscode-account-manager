@@ -1,15 +1,19 @@
 import * as crypto from "crypto";
 import * as vscode from "vscode";
 import {
+  hasUsableOAuthCreds,
   sameNonEmptyToken,
   shouldPreferCredentialCandidate,
 } from "./credentialValidation";
 import { hasIdentity, profileIdentity, profileMatchesIdentity } from "./identity";
+import { isSafeProfileId } from "./isolatedConfig";
 import { tokenFingerprint } from "./oauth";
 import { normalizeTags } from "./tags";
 import { AccountProfile, ClaudeAuthIdentity, OAuthCreds, UsageSnapshot } from "./types";
 
-const PROFILES_KEY = "claudeVscodeAccountManager.profiles";
+/** Older versions kept every profile in one array under this key. */
+const LEGACY_PROFILES_KEY = "claudeVscodeAccountManager.profiles";
+const PROFILE_KEY_PREFIX = "claudeVscodeAccountManager.profile.";
 const ACTIVE_KEY = "claudeVscodeAccountManager.activeId";
 const SECRET_PREFIX = "claudeVscodeAccountManager.account.";
 
@@ -24,14 +28,52 @@ const SECRET_PREFIX = "claudeVscodeAccountManager.account.";
  * CredentialSync keeps the vault copy in step with every copy of the same login.
  */
 export class AccountStore {
-  constructor(private readonly context: vscode.ExtensionContext) {}
-
-  private get profiles(): AccountProfile[] {
-    return this.context.globalState.get<AccountProfile[]>(PROFILES_KEY, []);
+  constructor(private readonly context: vscode.ExtensionContext) {
+    this.migrateLegacyProfiles();
   }
 
+  /**
+   * Every profile has its own key. Windows share globalState, and one array would be
+   * rewritten whole by each of them (a poll in a window with an old copy would undo
+   * a rename or a new account made in another window).
+   */
+  private get profiles(): AccountProfile[] {
+    const state = this.context.globalState;
+    const result: AccountProfile[] = [];
+    for (const key of state.keys()) {
+      if (key.startsWith(PROFILE_KEY_PREFIX)) {
+        const profile = state.get<AccountProfile>(key);
+        if (profile && typeof profile.id === "string") {
+          result.push(profile);
+        }
+      }
+    }
+    return result;
+  }
+
+  /** Writes the profiles that differ from what is stored; never deletes (see `remove`). */
   private async saveProfiles(profiles: AccountProfile[]): Promise<void> {
-    await this.context.globalState.update(PROFILES_KEY, profiles);
+    const state = this.context.globalState;
+    for (const profile of profiles) {
+      const key = PROFILE_KEY_PREFIX + profile.id;
+      if (JSON.stringify(state.get(key)) !== JSON.stringify(profile)) {
+        await state.update(key, profile);
+      }
+    }
+  }
+
+  private migrateLegacyProfiles(): void {
+    const state = this.context.globalState;
+    const legacy = state.get<AccountProfile[]>(LEGACY_PROFILES_KEY);
+    if (!Array.isArray(legacy)) {
+      return;
+    }
+    for (const profile of legacy) {
+      if (profile && isSafeProfileId(profile.id) && state.get(PROFILE_KEY_PREFIX + profile.id) === undefined) {
+        void state.update(PROFILE_KEY_PREFIX + profile.id, profile);
+      }
+    }
+    void state.update(LEGACY_PROFILES_KEY, undefined);
   }
 
   list(): AccountProfile[] {
@@ -103,8 +145,7 @@ export class AccountStore {
   }
 
   async remove(id: string): Promise<void> {
-    const profiles = this.profiles.filter((p) => p.id !== id);
-    await this.saveProfiles(profiles);
+    await this.context.globalState.update(PROFILE_KEY_PREFIX + id, undefined);
     await this.context.secrets.delete(this.secretKey(id));
     if (this.getActiveId() === id) {
       await this.setActiveId(undefined);
@@ -165,6 +206,11 @@ export class AccountStore {
    * or same account identity) only takes the backup's tokens when they are a newer
    * generation, so restoring an old backup never rolls a live login back. Missing
    * profiles are appended in backup order.
+   *
+   * A backup is untrusted input: ids that are not UUIDs (they become folder names) get
+   * a fresh id, and an existing account only takes the backup's tokens when this
+   * machine has none that work, so a backup from another computer cannot replace a
+   * live token chain (two machines rotating one refresh token would lock one out).
    */
   async restore(
     entries: { profile: AccountProfile; creds: OAuthCreds | null }[]
@@ -175,7 +221,7 @@ export class AccountStore {
       const existing =
         this.get(profile.id) ?? (identity ? this.findByIdentity(identity) : undefined);
       if (existing) {
-        if (creds && (await this.updateCredsIfNewer(existing.id, creds))) {
+        if (creds && (await this.localLoginIsUnusable(existing.id)) && (await this.updateCredsIfNewer(existing.id, creds))) {
           result.updated++;
         } else {
           result.unchanged++;
@@ -186,14 +232,21 @@ export class AccountStore {
       const profiles = this.profiles;
       const maxOrder = profiles.reduce((m, p) => Math.max(m, p.order), -1);
       const { lastUsage: _lastUsage, ...rest } = profile;
-      profiles.push({ ...rest, order: maxOrder + 1 });
+      const id = isSafeProfileId(profile.id) && !this.get(profile.id) ? profile.id : crypto.randomUUID();
+      profiles.push({ ...rest, id, order: maxOrder + 1 });
       await this.saveProfiles(profiles);
       if (creds) {
-        await this.setCreds(profile.id, creds);
+        await this.setCreds(id, creds);
       }
       result.added++;
     }
     return result;
+  }
+
+  /** True when the vault holds no login for the profile that can still be refreshed. */
+  private async localLoginIsUnusable(id: string): Promise<boolean> {
+    const local = await this.getCreds(id);
+    return !local || !hasUsableOAuthCreds(local) || this.isRefreshTokenDead(id, local.refreshToken);
   }
 
   /** Persists a new display order; ids missing from `orderedIds` keep their relative order at the end. */

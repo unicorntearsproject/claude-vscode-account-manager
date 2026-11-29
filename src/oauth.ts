@@ -38,6 +38,8 @@ export interface RefreshResult {
   identity?: ClaudeAuthIdentity;
 }
 
+const FETCH_TIMEOUT_MS = 15_000;
+
 export class TokenRefresher {
   async refresh(creds: OAuthCreds): Promise<RefreshResult> {
     try {
@@ -66,6 +68,8 @@ export class TokenRefresher {
           "User-Agent": "claude-code-account-switcher",
         },
         body: JSON.stringify(payload),
+        // Runs under Claude Code's refresh locks: a hang would block every Claude Code on them.
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
 
       if (!res.ok) {
