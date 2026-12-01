@@ -210,9 +210,10 @@ All settings start with `claudeVscodeAccountManager.`.
 | `usageHistory.retentionDays` | `90` | Days of usage history to keep |
 | `credentialsPath` | `""` | Custom path to `.credentials.json` (empty means `~/.claude/.credentials.json`). On macOS its folder selects Claude Code's Keychain item. Not used by windows on their own account |
 | `claudeCommand` | `claude` | The Claude Code CLI command; use the full path if VS Code can't find it |
+| `browserCommand` | empty | Browser program for Claude sign-in (e.g. `librewolf`); empty uses the system default. Set it when the default browser fails to start from VS Code |
 | `sayHiModel` / `sayHiPrompt` / `sayHiTimeoutSeconds` | `haiku` / `Hi` / `120` | Model, prompt and time limit of **Say Hi** warmups, which run `claude -p` in a neutral empty folder, never in your workspace |
 
-`credentialsPath`, `claudeCommand`, `sayHiModel` and `sayHiPrompt` choose what the extension runs
+`credentialsPath`, `claudeCommand`, `browserCommand`, `sayHiModel` and `sayHiPrompt` choose what the extension runs
 or writes, so they are **machine-scoped**: only your user settings apply, and a workspace's
 `.vscode/settings.json` cannot set them. They are also on the extension's list of restricted
 settings for Restricted Mode (untrusted workspaces).
@@ -291,7 +292,7 @@ keeps its own. Nothing special to launch, no settings to edit.
 
 **Back up** and **Restore** live in the panel's **⋯** menu. The backup is a ZIP encrypted with
 AES-256 (WinZip AES) and your password, so 7-Zip can open it too. It also stores your panel choices
-and settings (except `credentialsPath` and `claudeCommand`, which stay on each machine). The file is
+and settings (except `credentialsPath`, `claudeCommand` and `browserCommand`, which stay on each machine). The file is
 written readable by you only.
 
 - **It contains login tokens.** Anyone with the file and the password can use those accounts.

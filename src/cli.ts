@@ -162,3 +162,9 @@ function fileExists(candidate: string): boolean {
     return false;
   }
 }
+
+/** The browser program chosen for Claude sign-in; empty means the system default. */
+export function getConfiguredBrowserCommand(): string {
+  const cfg = vscode.workspace.getConfiguration("claudeVscodeAccountManager");
+  return stripWrappingQuotes(cfg.get<string>("browserCommand", "").trim());
+}

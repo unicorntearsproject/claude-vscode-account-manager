@@ -1,4 +1,5 @@
 import * as crypto from "crypto";
+import { spawn } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -18,6 +19,7 @@ import {
   getConfiguredClaudeCommand,
   missingClaudeCliMessage,
   quoteForTerminal,
+  getConfiguredBrowserCommand,
   resolveClaudeCommand,
 } from "./cli";
 import { CredentialSync, CurrentAccountState } from "./credentialSync";
@@ -309,6 +311,41 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // --- Login helpers ---
 
+  /**
+   * Opens the sign-in page in the chosen browser (setting) or the system default. The
+   * link is always offered for copying, because a browser that fails to start (or the
+   * wrong profile) leaves the user with nothing to click otherwise.
+   */
+  const openSignInPage = async (url: string): Promise<boolean> => {
+    void vscode.window
+      .showInformationMessage("Sign in to Claude in your browser. If it does not open, copy the link.", "Copy link")
+      .then(async (choice) => {
+        if (choice === "Copy link") {
+          await vscode.env.clipboard.writeText(url);
+        }
+      });
+    const browser = getConfiguredBrowserCommand();
+    if (browser) {
+      const started = await new Promise<boolean>((resolve) => {
+        try {
+          const child = spawn(browser, [url], { detached: true, stdio: "ignore" });
+          child.once("error", () => resolve(false));
+          child.once("spawn", () => {
+            child.unref();
+            resolve(true);
+          });
+        } catch {
+          resolve(false);
+        }
+      });
+      if (started) {
+        return true;
+      }
+      void vscode.window.showWarningMessage(`Could not start "${browser}"; using the default browser instead.`);
+    }
+    return vscode.env.openExternal(vscode.Uri.parse(url));
+  };
+
   const authorizeInBrowser = async (configDir?: string) => {
     const result = await vscode.window.withProgress(
       {
@@ -319,7 +356,7 @@ export function activate(context: vscode.ExtensionContext): void {
       (_progress, token) => {
         const abort = new AbortController();
         token.onCancellationRequested(() => abort.abort());
-        return browserOAuth.authorize((url) => vscode.env.openExternal(vscode.Uri.parse(url)), abort.signal);
+        return browserOAuth.authorize((url) => openSignInPage(url), abort.signal);
       }
     );
     if (result.ok && result.creds) {
@@ -368,7 +405,10 @@ export function activate(context: vscode.ExtensionContext): void {
 
     const terminal = vscode.window.createTerminal({
       name: options?.terminalName ?? "Claude Login",
-      env: options?.configDir ? { CLAUDE_CONFIG_DIR: options.configDir } : undefined,
+      env: {
+        ...(options?.configDir ? { CLAUDE_CONFIG_DIR: options.configDir } : {}),
+        ...(getConfiguredBrowserCommand() ? { BROWSER: getConfiguredBrowserCommand() } : {}), // the CLI opens its sign-in page with $BROWSER
+      },
     });
     terminal.show();
     terminal.sendText(`${quoteForTerminal(resolvedCommand)} auth login`);
@@ -1238,7 +1278,7 @@ export function activate(context: vscode.ExtensionContext): void {
   // --- Backup / restore ---
 
   // Machine-specific settings stay out of backups.
-  const LOCAL_ONLY_SETTINGS = new Set(["credentialsPath", "claudeCommand"]);
+  const LOCAL_ONLY_SETTINGS = new Set(["credentialsPath", "claudeCommand", "browserCommand"]);
   const settingKeys = (): string[] =>
     Object.keys(context.extension.packageJSON.contributes?.configuration?.properties ?? {})
       .filter((k) => k.startsWith("claudeVscodeAccountManager."))

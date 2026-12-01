@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.0
+
+- **Browser for sign-in** (`claudeVscodeAccountManager.browserCommand`, also in the settings page).
+  Set it to a browser program (for example `librewolf`) when the system default browser fails to
+  start from VS Code. It is used for the extension's own sign-in and passed to the Claude CLI as
+  `$BROWSER` for terminal logins. The sign-in notification now has a **Copy link** button.
+- Fixed (2.0.1 changes, released here): a window just switched to an account no longer falls back
+  to the shared login with a false "in use in another window" warning, and several windows may
+  use the same account.
+
 ## 2.0.0
 
 **Breaking: the extension ID changed, and your data does not carry over.** The extension is now

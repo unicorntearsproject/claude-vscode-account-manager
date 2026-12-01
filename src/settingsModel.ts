@@ -80,6 +80,7 @@ export const SETTINGS_LAYOUT: SectionLayout[] = [
     description: "Where the extension finds the Claude Code CLI and the login it uses.",
     settings: [
       { key: "claudeCommand", label: "CLI command" },
+      { key: "browserCommand", label: "Browser for sign-in", placeholder: "system default" },
       { key: "credentialsPath", label: "Credentials file", placeholder: "~/.claude/.credentials.json" },
     ],
   },

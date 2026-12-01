@@ -9,7 +9,7 @@ const lock = JSON.parse(read("package-lock.json"));
 const props = pkg.contributes.configuration.properties as Record<string, { scope?: string }>;
 
 section("settings scope");
-for (const k of ["credentialsPath", "claudeCommand", "sayHiModel", "sayHiPrompt"]) {
+for (const k of ["credentialsPath", "claudeCommand", "browserCommand", "sayHiModel", "sayHiPrompt"]) {
   const key = `claudeVscodeAccountManager.${k}`;
   check(`${k} is machine-scoped`, props[key]?.scope === "machine" || props[key]?.scope === "application");
   check(`${k} is a restricted configuration`,

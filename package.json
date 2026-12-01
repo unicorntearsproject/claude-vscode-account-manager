@@ -2,7 +2,7 @@
   "name": "claude-vscode-account-manager",
   "displayName": "Claude VSCode Account Manager",
   "description": "Seamlessly switch between Claude accounts and subscriptions in Claude Code, with real-time usage limit tracking.",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "publisher": "unicorntearsproject",
   "author": {
     "name": "unicorntearsproject & Claude"
@@ -42,9 +42,10 @@
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In a workspace you have not trusted, the settings that choose which program or file the extension runs or writes (claudeCommand, credentialsPath, sayHiModel, sayHiPrompt) are ignored.",
+      "description": "In a workspace you have not trusted, the settings that choose which program or file the extension runs or writes (claudeCommand, browserCommand, credentialsPath, sayHiModel, sayHiPrompt) are ignored.",
       "restrictedConfigurations": [
         "claudeVscodeAccountManager.claudeCommand",
+        "claudeVscodeAccountManager.browserCommand",
         "claudeVscodeAccountManager.credentialsPath",
         "claudeVscodeAccountManager.sayHiModel",
         "claudeVscodeAccountManager.sayHiPrompt"
@@ -333,6 +334,12 @@
           "scope": "machine",
           "default": "claude",
           "markdownDescription": "Claude Code CLI command used for login and Say Hi warmups. Use the full path to `claude.cmd`/`claude.exe` if VS Code cannot find `claude` in PATH."
+        },
+        "claudeVscodeAccountManager.browserCommand": {
+          "type": "string",
+          "scope": "machine",
+          "default": "",
+          "markdownDescription": "Browser program used for Claude sign-in (for example `librewolf` or `/usr/bin/chromium`). Leave empty to use the system default browser. Set this when the default browser fails to start from VS Code."
         },
         "claudeVscodeAccountManager.sayHiModel": {
           "type": "string",
