@@ -26,7 +26,7 @@ export class SwitchService {
     private readonly store: AccountStore,
     private readonly credentials: CredentialsManager,
     private readonly sync: CredentialSync,
-    private readonly isActiveElsewhere: (id: string) => boolean = () => false,
+    _isActiveElsewhere: (id: string) => boolean = () => false,
     private readonly windows?: WindowAssigner,
     /** Keeps an account from being taken by another window until this one has reloaded. */
     private readonly reserve?: (id: string) => void
@@ -91,14 +91,6 @@ export class SwitchService {
     const current = await this.sync.syncCurrent();
     if (current.ownerId === id) {
       return { ok: false, message: `"${profile.label}" is already active.` };
-    }
-    if (this.isActiveElsewhere(id)) {
-      return {
-        ok: false,
-        message:
-          `"${profile.label}" is in use in another VS Code window. Close that window first, ` +
-          "so two Claude Code sessions do not spend the same single-use refresh token.",
-      };
     }
     if (!this.windows) {
       return { ok: false, message: "Per-window accounts are not available." };

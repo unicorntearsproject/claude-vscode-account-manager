@@ -940,7 +940,7 @@ async function runSwitchServiceTests(): Promise<void> {
   );
   check("switch leaves the shared login untouched", fs.readFileSync(f.manager.getCredentialsPath(), "utf8") === sharedBefore);
   const busy = new SwitchService(f.store, f.manager, f.sync, () => true, assigner);
-  check("switch refuses an account another window uses", !(await busy.switchTo(target.id)).ok);
+  check("switch works on an account another window uses", (await busy.switchTo(target.id)).ok);
   assigner.previousId = undefined;
   check("undo without a previous account does nothing", !(await windowed.undoSwitch()).ok);
 

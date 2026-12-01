@@ -282,10 +282,10 @@ async function windowAccountTests(): Promise<void> {
   ]);
   const shared = { globalState: memento(), secrets: new Map<string, string>(), root };
   const homeDir = (id: string) => path.join(root, "storage", "account-configs", id);
-  const make = (busy: string[] = []) => {
+  const make = () => {
     const context = windowOf(shared);
     const credentials = new CredentialsManager({ keychain: null });
-    const w = new WindowAccount(context, credentials, (id) => profiles.get(id) as never, homeDir, (id) => busy.includes(id));
+    const w = new WindowAccount(context, credentials, (id) => profiles.get(id) as never, homeDir);
     return { context, credentials, w };
   };
   const writePending = (record: object, name = "r1") => {
@@ -325,14 +325,14 @@ async function windowAccountTests(): Promise<void> {
   t.w.start();
   check("an account that no longer exists is ignored", t.w.id === undefined && process.env.CLAUDE_CONFIG_DIR === sharedDir);
 
-  // 4. busy elsewhere (assignment from the workspace), but a claimed hand-over is trusted
+  // 4. several windows may use the same account
   reset();
   stub.workspace.workspaceFolders = [{}];
   warnings.length = 0;
-  t = make([ID_A]);
+  t = make();
   await t.context.workspaceState.update("claudeVscodeAccountManager.windowAccountId", ID_A);
   t.w.start();
-  check("a second window on a busy account uses the shared login and says so", t.w.id === undefined && process.env.CLAUDE_CONFIG_DIR === sharedDir && warnings.some((m) => m.includes("in use in another")));
+  check("a window uses an account even when another window has it", t.w.id === ID_A && process.env.CLAUDE_CONFIG_DIR === homeDir(ID_A) && !warnings.some((m) => m.includes("in use in another")));
 
   // 5. hand-over to an empty window
   reset();

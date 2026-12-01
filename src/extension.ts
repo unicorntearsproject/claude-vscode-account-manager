@@ -72,8 +72,7 @@ export function activate(context: vscode.ExtensionContext): void {
     context,
     credentials,
     (id) => store.get(id),
-    homeDir,
-    (id) => profileActivity.isActive(id)
+    homeDir
   );
   windows.start();
   windowAccount = windows;

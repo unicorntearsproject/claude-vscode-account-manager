@@ -57,9 +57,7 @@ export class WindowAccount implements vscode.Disposable {
     private readonly context: vscode.ExtensionContext,
     private readonly credentials: CredentialsManager,
     private readonly getProfile: (id: string) => AccountProfile | undefined,
-    private readonly homeDir: (id: string) => string,
-    /** True when another live window uses the account (its login must not be shared). */
-    private readonly isBusyElsewhere: (id: string) => boolean = () => false
+    private readonly homeDir: (id: string) => string
   ) {
     rememberStartupConfigDirEnv();
   }
@@ -93,14 +91,6 @@ export class WindowAccount implements vscode.Disposable {
     }
     if (id && !this.getProfile(id)) {
       id = undefined; // the account was removed
-    }
-    if (id && !claimed && this.isBusyElsewhere(id)) {
-      // Two windows on one account would each rotate the same single-use refresh token.
-      void vscode.window.showWarningMessage(
-        `"${this.getProfile(id)?.label ?? "This account"}" is in use in another VS Code window, so this window uses the shared Claude Code login. ` +
-          "Close the other window and reload this one to use the account here."
-      );
-      id = undefined;
     }
     if (id) {
       this.apply(id);
