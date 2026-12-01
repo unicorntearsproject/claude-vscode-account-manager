@@ -1,5 +1,6 @@
 import * as crypto from "crypto";
 import { spawn } from "child_process";
+import { cleanEnvFor, snapEnvOverrides } from "./cleanEnv";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
@@ -324,11 +325,11 @@ export function activate(context: vscode.ExtensionContext): void {
           await vscode.env.clipboard.writeText(url);
         }
       });
-    const browser = getConfiguredBrowserCommand();
+    const browser = getConfiguredBrowserCommand() || (snapEnvOverrides(process.env).SNAP === null ? "xdg-open" : "");
     if (browser) {
       const started = await new Promise<boolean>((resolve) => {
         try {
-          const child = spawn(browser, [url], { detached: true, stdio: "ignore" });
+          const child = spawn(browser, [url], { detached: true, stdio: "ignore", env: cleanEnvFor(process.env) });
           child.once("error", () => resolve(false));
           child.once("spawn", () => {
             child.unref();
@@ -406,6 +407,7 @@ export function activate(context: vscode.ExtensionContext): void {
     const terminal = vscode.window.createTerminal({
       name: options?.terminalName ?? "Claude Login",
       env: {
+        ...snapEnvOverrides(process.env), // a snap VS Code would make the CLI start a crashing browser
         ...(options?.configDir ? { CLAUDE_CONFIG_DIR: options.configDir } : {}),
         ...(getConfiguredBrowserCommand() ? { BROWSER: getConfiguredBrowserCommand() } : {}), // the CLI opens its sign-in page with $BROWSER
       },

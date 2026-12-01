@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.1
+
+- Fixed Firefox (or any host browser) crashing at once when a sign-in was started from VS Code
+  installed as a snap. The snap's own library paths leaked into the browser's environment. The
+  extension now starts the browser, and the `claude auth login` terminal, without them.
+
 ## 2.1.0
 
 - **Browser for sign-in** (`claudeVscodeAccountManager.browserCommand`, also in the settings page).
