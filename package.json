@@ -2,7 +2,7 @@
   "name": "claude-vscode-account-manager",
   "displayName": "Claude VSCode Account Manager",
   "description": "Seamlessly switch between Claude accounts and subscriptions in Claude Code, with real-time usage limit tracking.",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "publisher": "unicorntearsproject",
   "author": {
     "name": "unicorntearsproject & Claude"
@@ -296,6 +296,11 @@
           "type": "boolean",
           "default": false,
           "markdownDescription": "Automatically reload the VS Code window after switching accounts (required for Claude Code to pick up the new account). When disabled, the extension asks first."
+        },
+        "claudeVscodeAccountManager.restoreAccountOnReopen": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "When a folder or workspace is opened again, use the account its window had last. When off, it starts on the shared Claude Code login (the account is still kept across reloads, and Switch picks it again)."
         },
         "claudeVscodeAccountManager.autoSwitch.enabled": {
           "type": "boolean",

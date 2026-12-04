@@ -13,6 +13,10 @@ const ASSIGN_TTL_MS = 10 * 60_000;
 const CONTINUE_TTL_MS = 20_000;
 const FLUSH_INTERVAL_MS = 5 * 60_000;
 const CLAUDE_CODE_EXTENSION = "anthropic.claude-code";
+const RESTORE_SETTING = "restoreAccountOnReopen";
+/** Marks a host that ended for a reload rather than a close (see {@link isReload}). */
+const EXIT_MARKER = "window-exit";
+const RELOAD_GAP_MS = 15_000;
 
 /**
  * An account promised to a window that does not exist yet (or is about to reload),
@@ -81,6 +85,9 @@ export class WindowAccount implements vscode.Disposable {
     collection.delete("CLAUDE_CONFIG_DIR"); // collections persist; an unassigned window must not keep an old one
 
     let id = this.context.workspaceState.get<string>(ASSIGNED_KEY);
+    if (id && !this.restoreOnReopen() && !this.isReload()) {
+      id = undefined; // reopened, not reloaded: start on the shared login, keep the choice for later
+    }
     let claimed = false;
     if (!id) {
       const pending = this.claimPending();
@@ -190,11 +197,53 @@ export class WindowAccount implements vscode.Disposable {
       clearInterval(this.timer);
     }
     this.flush();
+    this.markExit();
     if (this.assignedId && !this.hasWorkspace()) {
       // An empty window that opens a folder restarts its extension host; the new host
       // (if it starts within seconds) carries on with this window's account.
       this.writePending({ id: this.assignedId, at: Date.now(), ttlMs: CONTINUE_TTL_MS, scope: "any" });
     }
+  }
+
+  /** The setting that reapplies a folder's or workspace's last account when it is opened again. */
+  private restoreOnReopen(): boolean {
+    return vscode.workspace.getConfiguration("claudeVscodeAccountManager").get<boolean>(RESTORE_SETTING, true);
+  }
+
+  /**
+   * VS Code does not say whether a host starts for a reload or a fresh open. A reload
+   * (after a switch, or by hand) follows the old host's exit within seconds, so the old
+   * host leaves a marker in the workspace's storage and the new one checks its age.
+   */
+  private isReload(): boolean {
+    const file = this.exitMarkerPath();
+    if (!file) {
+      return false;
+    }
+    try {
+      const age = Date.now() - fs.statSync(file).mtimeMs;
+      fs.rmSync(file, { force: true });
+      return age > -1000 && age < RELOAD_GAP_MS; // mtime carries sub-millisecond time, so a fresh file can be "ahead" of Date.now()
+    } catch {
+      return false; // no marker: the window was closed long ago or never had one
+    }
+  }
+
+  private markExit(): void {
+    const file = this.exitMarkerPath();
+    if (!file) {
+      return;
+    }
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, String(Date.now()));
+    } catch {
+      /* without it, the next start counts as a reopen and uses the shared login (setting off only) */
+    }
+  }
+
+  private exitMarkerPath(): string | undefined {
+    return this.context.storageUri ? path.join(this.context.storageUri.fsPath, EXIT_MARKER) : undefined;
   }
 
   private hasWorkspace(): boolean {

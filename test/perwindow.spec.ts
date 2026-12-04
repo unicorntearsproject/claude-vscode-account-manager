@@ -57,6 +57,7 @@ function windowOf(shared: { globalState: ReturnType<typeof memento>; secrets: Ma
       delete: async (k: string) => void shared.secrets.delete(k),
     },
     globalStorageUri: { fsPath: path.join(shared.root, "storage") },
+    storageUri: { fsPath: path.join(shared.root, "workspace-storage") },
     environmentVariableCollection: {
       vars: new Map<string, string>(),
       replace(k: string, v: string) {
@@ -268,6 +269,7 @@ async function windowAccountTests(): Promise<void> {
   forgetStartupConfigDirEnv();
   const stub = vscode as unknown as {
     workspace: { workspaceFolders: unknown; workspaceFile: unknown };
+    configValues: Record<string, unknown>;
     window: { showWarningMessage: (...a: unknown[]) => Promise<unknown> };
   };
   const warnings: string[] = [];
@@ -316,6 +318,43 @@ async function windowAccountTests(): Promise<void> {
   check("start applies it to this process, the terminals and the credentials", t.w.id === ID_A && process.env.CLAUDE_CONFIG_DIR === homeDir(ID_A) && t.context.environmentVariableCollection.vars.get("CLAUDE_CONFIG_DIR") === homeDir(ID_A) && t.credentials.getConfigDir() === homeDir(ID_A));
   check("the account's folder links the shared entries", fs.lstatSync(path.join(homeDir(ID_A), "projects")).isSymbolicLink());
   check("undo remembers where the window came from", t.w.previousId === "");
+
+  // 2b. reopening a folder: restored by default, shared login when the setting is off (reloads keep it)
+  const exitMarker = path.join(root, "workspace-storage", "window-exit");
+  const reopen = (opts: { reload: boolean }) => {
+    const prev = t.context.workspaceState;
+    fs.rmSync(exitMarker, { force: true });
+    if (opts.reload) {
+      t.w.dispose(); // the old host leaves its exit marker
+    } else {
+      fs.mkdirSync(path.dirname(exitMarker), { recursive: true });
+      fs.writeFileSync(exitMarker, "0");
+      const old = new Date(Date.now() - 60 * 60_000);
+      fs.utimesSync(exitMarker, old, old); // closed an hour ago
+    }
+    t = make();
+    void t.context.workspaceState.update("claudeVscodeAccountManager.windowAccountId", prev.get("claudeVscodeAccountManager.windowAccountId"));
+    t.w.start();
+  };
+  reset();
+  stub.workspace.workspaceFolders = [{}];
+  reopen({ reload: false });
+  check("a reopened folder uses its last account by default", t.w.id === ID_A && process.env.CLAUDE_CONFIG_DIR === homeDir(ID_A));
+  stub.configValues.restoreAccountOnReopen = false;
+  reset();
+  stub.workspace.workspaceFolders = [{}];
+  reopen({ reload: false });
+  check("with the setting off, a reopened folder starts on the shared login", t.w.id === undefined && process.env.CLAUDE_CONFIG_DIR === sharedDir);
+  check("the folder's account is kept for later", t.context.workspaceState.get("claudeVscodeAccountManager.windowAccountId") === ID_A);
+  reset();
+  stub.workspace.workspaceFolders = [{}];
+  t.w.dispose();
+  t = make();
+  void t.context.workspaceState.update("claudeVscodeAccountManager.windowAccountId", ID_A);
+  t.w.start();
+  check("with the setting off, a reload keeps the window's account", t.w.id === ID_A && process.env.CLAUDE_CONFIG_DIR === homeDir(ID_A));
+  check("the exit marker is used once", !fs.existsSync(exitMarker));
+  delete stub.configValues.restoreAccountOnReopen;
 
   // 3. removed account
   reset();

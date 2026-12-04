@@ -26,6 +26,10 @@ it starts a session and hands its environment to the `claude` process. `WindowAc
    no folder. An assigned empty window also leaves a 20-second promise when its host stops, so
    opening a folder in it (which restarts the host) carries the account over; the claimed account is
    then saved in the new workspace's `workspaceState`.
+   With `restoreAccountOnReopen` off, a folder that is opened again starts on the shared login
+   (its account stays remembered). A reload still keeps the account: the stopping host writes a
+   `window-exit` marker in the workspace's storage, and a host that starts within 15 seconds of it
+   counts as a reload.
 3. Switch prepares the account's config dir (newest login, under Claude Code's refresh lock),
    assigns the window and asks for a reload. It never rewrites the shared `~/.claude` login.
 4. A window that was never assigned keeps the shared login, as before.

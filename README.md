@@ -201,6 +201,7 @@ All settings start with `claudeVscodeAccountManager.`.
 | `requestDelaySeconds` | `2` | Pause between requests to Anthropic; accounts are checked one at a time, never in parallel |
 | `notifyOnLimitReset` | `true` | Notify when a used-up limit is available again |
 | `autoReloadAfterSwitch` | `false` | Reload the window automatically after switching |
+| `restoreAccountOnReopen` | `true` | A folder or workspace opened again uses the account its window had last; off starts it on the shared login |
 | `autoSwitch.enabled` | `false` | When the active account's 5h limit runs low, count down and switch to the best proposed account |
 | `autoSwitch.thresholdPercent` | `95` | 5h usage (%) of the active account that starts the countdown (100 = once it is used up) |
 | `autoSwitch.countdownSeconds` | `30` | Seconds the countdown runs before switching (5 to 600) |

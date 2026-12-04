@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.0
+
+- **Reopen folders on their last account** (`claudeVscodeAccountManager.restoreAccountOnReopen`,
+  on by default, also in the settings page under "Switching accounts"). A folder or workspace that
+  is opened again uses the account its window had last, as before. Turned off, it starts on the
+  shared Claude Code login instead; reloads still keep the window's account.
+
 ## 2.1.1
 
 - Fixed Firefox (or any host browser) crashing at once when a sign-in was started from VS Code

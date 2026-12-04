@@ -44,6 +44,7 @@ export const SETTINGS_LAYOUT: SectionLayout[] = [
       { key: "autoSwitch.thresholdPercent", label: "Start the countdown at", unit: "% used", dependsOn: "autoSwitch.enabled" },
       { key: "autoSwitch.countdownSeconds", label: "Count down for", unit: "seconds", dependsOn: "autoSwitch.enabled" },
       { key: "autoReloadAfterSwitch", label: "Reload the window after a switch" },
+      { key: "restoreAccountOnReopen", label: "Reopen folders on their last account" },
     ],
   },
   {
