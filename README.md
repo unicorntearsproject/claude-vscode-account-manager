@@ -6,6 +6,13 @@
 **Run several Claude subscriptions in Claude Code and switch between them in one click.** See how
 much of every account's limits is left, and let the extension tell you which account to use next.
 
+A new, improved and ad-free version of
+[tursoft/account-manager-for-claude](https://github.com/tursoft/account-manager-for-claude),
+itself a fork of
+[KrzysztofZander/claude-account-switcher](https://github.com/KrzysztofZander/claude-account-switcher).
+It adds real per-window accounts, safer token handling, and many fixes; see
+[Credits and fork history](#credits-and-fork-history).
+
 > **Note:** Not affiliated with, endorsed by, or supported by Anthropic.
 
 ![The accounts panel: live limits, colors, filters, sorting, and next-account proposals](docs/panel.gif)
