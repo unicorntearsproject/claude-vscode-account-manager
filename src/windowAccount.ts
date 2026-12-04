@@ -12,7 +12,6 @@ const PENDING_DIR = "pending-windows";
 const ASSIGN_TTL_MS = 10 * 60_000;
 const CONTINUE_TTL_MS = 20_000;
 const FLUSH_INTERVAL_MS = 5 * 60_000;
-const CLAUDE_CODE_EXTENSION = "anthropic.claude-code";
 const RESTORE_SETTING = "restoreAccountOnReopen";
 /** Marks a host that ended for a reload rather than a close (see {@link isReload}). */
 const EXIT_MARKER = "window-exit";
@@ -136,21 +135,6 @@ export class WindowAccount implements vscode.Disposable {
     process.env.CLAUDE_CONFIG_DIR = dir;
     this.credentials.setWindowConfigDir(dir);
     this.context.environmentVariableCollection.replace("CLAUDE_CONFIG_DIR", dir);
-
-    // Claude Code also activates for a restored chat panel; if it already ran, it
-    // started its sessions without the variable.
-    if (vscode.extensions.getExtension(CLAUDE_CODE_EXTENSION)?.isActive) {
-      void vscode.window
-        .showWarningMessage(
-          "Claude Code started before this window's account was applied. Reload the window so it uses the account.",
-          "Reload now"
-        )
-        .then((choice) => {
-          if (choice === "Reload now") {
-            void vscode.commands.executeCommand("workbench.action.reloadWindow");
-          }
-        });
-    }
   }
 
   /**

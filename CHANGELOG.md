@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.1
+
+- Removed the "Claude Code started before this window's account was applied" warning that appeared
+  every time a project opened. Claude Code reads the account when it starts a session, not when it
+  activates, so the account was applied anyway.
+
 ## 2.2.0
 
 - **Reopen folders on their last account** (`claudeVscodeAccountManager.restoreAccountOnReopen`,

@@ -270,6 +270,7 @@ async function windowAccountTests(): Promise<void> {
   const stub = vscode as unknown as {
     workspace: { workspaceFolders: unknown; workspaceFile: unknown };
     configValues: Record<string, unknown>;
+    extensions: { getExtension: (id: string) => unknown };
     window: { showWarningMessage: (...a: unknown[]) => Promise<unknown> };
   };
   const warnings: string[] = [];
@@ -372,6 +373,17 @@ async function windowAccountTests(): Promise<void> {
   await t.context.workspaceState.update("claudeVscodeAccountManager.windowAccountId", ID_A);
   t.w.start();
   check("a window uses an account even when another window has it", t.w.id === ID_A && process.env.CLAUDE_CONFIG_DIR === homeDir(ID_A) && !warnings.some((m) => m.includes("in use in another")));
+
+  // 4b. Claude Code already active at our activation: it reads the variable per session, so no reload nag
+  reset();
+  stub.workspace.workspaceFolders = [{}];
+  warnings.length = 0;
+  stub.extensions.getExtension = () => ({ isActive: true });
+  t = make();
+  await t.context.workspaceState.update("claudeVscodeAccountManager.windowAccountId", ID_A);
+  t.w.start();
+  check("an already active Claude Code gets the account without a reload warning", t.w.id === ID_A && !warnings.some((m) => m.includes("Reload the window")));
+  stub.extensions.getExtension = () => undefined;
 
   // 5. hand-over to an empty window
   reset();
