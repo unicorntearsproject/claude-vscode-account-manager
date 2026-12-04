@@ -5,7 +5,6 @@ import { check, finish, section } from "./harness";
 const root = path.join(__dirname, "..");
 const read = (f: string) => fs.readFileSync(path.join(root, f), "utf8");
 const pkg = JSON.parse(read("package.json"));
-const lock = JSON.parse(read("package-lock.json"));
 const props = pkg.contributes.configuration.properties as Record<string, { scope?: string }>;
 
 section("settings scope");
@@ -22,7 +21,7 @@ for (const r of pkg.capabilities.untrustedWorkspaces.restrictedConfigurations) {
 }
 
 section("versions");
-check("package-lock root version matches", lock.version === pkg.version && lock.packages[""].version === pkg.version);
+check("yarn is the package manager, with a lockfile and no npm lockfile", /^yarn@4\./.test(pkg.packageManager ?? "") && fs.existsSync(path.join(root, "yarn.lock")) && !fs.existsSync(path.join(root, "package-lock.json")));
 check("CHANGELOG has a section for the current version", new RegExp(`^## ${pkg.version.replace(/\./g, "\\.")}$`, "m").test(read("CHANGELOG.md")));
 check("CHANGELOG has no Unreleased section", !/^## Unreleased/m.test(read("CHANGELOG.md")));
 check("no stale vsix of another version in the repo root",
@@ -45,7 +44,7 @@ for (const k of Object.keys(props)) {
 section("workflows");
 const ci = read(".github/workflows/ci.yml");
 check("ci runs typecheck and smoke on ubuntu and windows",
-  ci.includes("npm run typecheck") && ci.includes("npm run test:smoke") && ci.includes("ubuntu-latest") && ci.includes("windows-latest"));
+  ci.includes("yarn typecheck") && ci.includes("yarn test:smoke") && ci.includes("ubuntu-latest") && ci.includes("windows-latest"));
 const shas = (t: string) => [...t.matchAll(/uses: (\S+)@([0-9a-f]{40})/g)].map((m) => m[1] + "@" + m[2]);
 const pub = read(".github/workflows/publish.yml");
 check("ci actions use the same pinned SHAs as publish", shas(ci).every((a) => shas(pub).includes(a)) && shas(ci).length >= 2);

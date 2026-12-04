@@ -24,11 +24,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - run: corepack enable
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-          cache: npm
+          cache: yarn
 
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm run test:smoke
+      - run: yarn install --immutable
+      - run: yarn typecheck
+      - run: yarn test:smoke

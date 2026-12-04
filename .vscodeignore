@@ -19,3 +19,6 @@ docs/**
 *.vsix
 media/*-motion.mp4
 media/*-animation.gif
+.yarn/**
+.yarnrc.yml
+yarn.lock

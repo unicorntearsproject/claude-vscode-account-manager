@@ -40,13 +40,13 @@ much of every account's limits is left, and let the extension tell you which acc
 > one, then run **Restore account list from backup** (backups made by the old extension can be
 > restored here). Then uninstall the old extension so only one runs. There is no automatic import.
 
-Build the `.vsix` and install it into VS Code (`npm install` first; needs [Node.js](https://nodejs.org/) 18+):
+Build the `.vsix` and install it into VS Code (needs [Node.js](https://nodejs.org/) 18+; run `corepack enable` once, then `yarn install`):
 
-```
-npm run deploy
+```bash
+yarn deploy
 ```
 
-or `npm run build:vsix` and then **Extensions: Install from VSIX...** in VS Code. It also works in
+or `yarn build:vsix` and then **Extensions: Install from VSIX...** in VS Code. It also works in
 VSCodium and other VS Code based editors. Requires VS Code 1.85 or newer on Windows, macOS, or Linux.
 
 ## Getting started
@@ -339,18 +339,18 @@ Keychain could not be read or updated, unlock the login keychain (Keychain Acces
 ## Development
 
 Source: [github.com/unicorntearsproject/claude-vscode-account-manager](https://github.com/unicorntearsproject/claude-vscode-account-manager).
-Requires [Node.js](https://nodejs.org/) 18+ and VS Code 1.85+. Run `npm install` first.
+Requires [Node.js](https://nodejs.org/) 18+ and VS Code 1.85+. The package manager is Yarn 4 (pinned in `package.json`): run `corepack enable` once, then `yarn install`.
 
 | Script | What it does |
 | --- | --- |
-| `npm run compile` / `watch` | Development build, once or on every change |
-| `npm run package` | Minified production build |
-| `npm run typecheck` | Type-check with `tsc` (the build itself doesn't) |
-| `npm run test:smoke` | Run the tests (`test/smoke.ts` and every `test/*.spec.ts`) |
-| `npm run build:vsix` | Build the installable `.vsix` |
-| `npm run install:vsix` | Install the built `.vsix` into VS Code |
-| `npm run deploy` | Build and install in one step |
-| `npm run prepublish:check` | Type-check and run the tests, as the publish workflow does |
+| `yarn compile` / `watch` | Development build, once or on every change |
+| `yarn package` | Minified production build |
+| `yarn typecheck` | Type-check with `tsc` (the build itself doesn't) |
+| `yarn test:smoke` | Run the tests (`test/smoke.ts` and every `test/*.spec.ts`) |
+| `yarn build:vsix` | Build the installable `.vsix` |
+| `yarn install:vsix` | Install the built `.vsix` into VS Code |
+| `yarn deploy` | Build and install in one step |
+| `yarn prepublish:check` | Type-check and run the tests, as the publish workflow does |
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs the type-check and the tests on every
 push and pull request, on Ubuntu and Windows.
@@ -383,7 +383,7 @@ One-time setup:
 
 Each release:
 
-1. Bump the version (`npm version patch --no-git-tag-version`), update `CHANGELOG.md`, and commit.
+1. Bump the version (`yarn version patch`), update `CHANGELOG.md`, and commit.
 2. Push the commit, then a tag with the same version: `git tag v1.2.3 && git push origin v1.2.3`.
 3. Approve the run: open it on the Actions tab and choose **Review deployments → marketplace →
    Approve and deploy** (or `gh run view <id> --web`). Nothing is published before that.
