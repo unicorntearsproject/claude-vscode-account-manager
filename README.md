@@ -1,6 +1,5 @@
 # Claude VSCode Account Manager
 
-
 ![Claude VSCode Account Manager animation](media/claude-vscode-account-manager-animation.gif)
 
 **Run several Claude subscriptions in Claude Code and switch between them in one click.** See how
@@ -123,7 +122,7 @@ VSCodium and other VS Code based editors. Requires VS Code 1.85 or newer on Wind
 - **Browser login** works without the Claude Code CLI. **Reauthorize** repairs a broken saved
   login without touching the active account.
 - **Independent windows** run the same project in separate VS Code windows, one account each. See
-  [Parallel windows](#parallel-windows).
+  [One account per window](#one-account-per-window).
 - **Backup and restore** the account list in a password-protected ZIP. See
   [Backup and restore](#backup-and-restore).
 
