@@ -4,5 +4,6 @@ out/
 *.vsix
 .DS_Store
 *.log
-stats/.yarn/
+stats/
+.yarn/
 .pnp.*
