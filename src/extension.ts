@@ -1,3 +1,4 @@
+import "./bootstrap"; // must stay first: sets this window's account before Claude Code activates
 import * as crypto from "crypto";
 import { spawn } from "child_process";
 import { cleanEnvFor, snapEnvOverrides } from "./cleanEnv";

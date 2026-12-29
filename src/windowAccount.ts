@@ -1,36 +1,26 @@
-import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import * as vscode from "vscode";
-import { CredentialsManager, rememberStartupConfigDirEnv, sharedConfigDir, sharedConfigFile } from "./credentials";
+import {
+  CredentialsManager,
+  rememberStartupConfigDirEnv,
+  restoreStartupConfigDirEnv,
+  sharedConfigDir,
+  sharedConfigFile,
+} from "./credentials";
+import { RELOAD_GAP_MS, restoreOnReopen, takeEarlyClaim, workspaceKey } from "./earlyAccount";
+import { claimPending, writePending } from "./pendingWindows";
 import { linkSharedEntries, mergeBackClaudeJson, readJsonObject, seedClaudeJson } from "./sharedConfig";
 import { AccountProfile } from "./types";
+import { writeWindowHint } from "./windowHints";
 
 const ASSIGNED_KEY = "claudeVscodeAccountManager.windowAccountId";
 const PREVIOUS_KEY = "claudeVscodeAccountManager.windowPreviousAccountId";
-const PENDING_DIR = "pending-windows";
 const ASSIGN_TTL_MS = 10 * 60_000;
 const CONTINUE_TTL_MS = 20_000;
 const FLUSH_INTERVAL_MS = 5 * 60_000;
-const RESTORE_SETTING = "restoreAccountOnReopen";
 /** Marks a host that ended for a reload rather than a close (see {@link isReload}). */
 const EXIT_MARKER = "window-exit";
-const RELOAD_GAP_MS = 15_000;
-
-/**
- * An account promised to a window that does not exist yet (or is about to reload),
- * kept as one file per promise under the extension's storage. A window claims one by
- * renaming the file, which only one claimant can win, so several windows opened at
- * once each get their own account.
- */
-interface PendingAssignment {
-  /** The account to use; null puts the window back on the shared login. */
-  id: string | null;
-  at: number;
-  ttlMs: number;
-  /** "folderless": only a window with no folder open may take it. "any": any new window. */
-  scope: "folderless" | "any";
-}
 
 /**
  * Per-window accounts.
@@ -44,8 +34,8 @@ interface PendingAssignment {
  * `environmentVariableCollection`, so `claude` in this window's terminal agrees.
  *
  * The extension host restarts when a window reloads and the variable is gone with it, so
- * the choice is remembered per workspace and applied again, first thing, on activation
- * (this extension activates at startup, before Claude Code's `onStartupFinished`).
+ * the choice is remembered per workspace and applied again: the variable while this
+ * extension's code loads (earlyAccount.ts), everything else first thing on activation.
  * A window with no folder open has no workspace to remember it in: there the choice
  * travels as a pending assignment that the reloaded (or newly opened) window claims.
  */
@@ -84,12 +74,14 @@ export class WindowAccount implements vscode.Disposable {
     collection.delete("CLAUDE_CONFIG_DIR"); // collections persist; an unassigned window must not keep an old one
 
     let id = this.context.workspaceState.get<string>(ASSIGNED_KEY);
-    if (id && !this.restoreOnReopen() && !this.isReload()) {
+    this.writeHint(id); // also brings in accounts assigned before the hints existed
+    if (id && !restoreOnReopen() && !this.isReload()) {
       id = undefined; // reopened, not reloaded: start on the shared login, keep the choice for later
     }
     let claimed = false;
     if (!id) {
-      const pending = this.claimPending();
+      const early = takeEarlyClaim();
+      const pending = early ? early.id : claimPending(this.storageDir(), this.hasWorkspace(), this.hostStartedAt);
       if (pending !== undefined) {
         id = pending ?? undefined;
         claimed = true;
@@ -102,10 +94,15 @@ export class WindowAccount implements vscode.Disposable {
       this.apply(id);
       if (claimed && this.hasWorkspace()) {
         void this.context.workspaceState.update(ASSIGNED_KEY, id); // survives later reloads
+        this.writeHint(id);
       }
       this.timer = setInterval(() => this.flush(), FLUSH_INTERVAL_MS);
-    } else if (claimed && this.hasWorkspace()) {
-      void this.context.workspaceState.update(ASSIGNED_KEY, undefined);
+    } else {
+      restoreStartupConfigDirEnv(); // in case the account was set early but does not apply after all
+      if (claimed && this.hasWorkspace()) {
+        void this.context.workspaceState.update(ASSIGNED_KEY, undefined);
+        this.writeHint(undefined);
+      }
     }
     this.warnAboutOverride();
   }
@@ -147,14 +144,15 @@ export class WindowAccount implements vscode.Disposable {
     await this.context.workspaceState.update(PREVIOUS_KEY, previous);
     if (this.hasWorkspace()) {
       await this.context.workspaceState.update(ASSIGNED_KEY, id);
+      this.writeHint(id);
     } else {
-      this.writePending({ id: id ?? null, at: Date.now(), ttlMs: ASSIGN_TTL_MS, scope: "folderless" });
+      writePending(this.storageDir(), { id: id ?? null, at: Date.now(), ttlMs: ASSIGN_TTL_MS, scope: "folderless" });
     }
   }
 
   /** Hands an account to the next window that opens without a folder (see accountWindow.ts). */
   handOverToNewWindow(id: string): void {
-    this.writePending({ id, at: Date.now(), ttlMs: ASSIGN_TTL_MS, scope: "folderless" });
+    writePending(this.storageDir(), { id, at: Date.now(), ttlMs: ASSIGN_TTL_MS, scope: "folderless" });
   }
 
   /** Merges this window's `.claude.json` changes into the shared file. Synchronous. */
@@ -185,13 +183,8 @@ export class WindowAccount implements vscode.Disposable {
     if (this.assignedId && !this.hasWorkspace()) {
       // An empty window that opens a folder restarts its extension host; the new host
       // (if it starts within seconds) carries on with this window's account.
-      this.writePending({ id: this.assignedId, at: Date.now(), ttlMs: CONTINUE_TTL_MS, scope: "any" });
+      writePending(this.storageDir(), { id: this.assignedId, at: Date.now(), ttlMs: CONTINUE_TTL_MS, scope: "any" });
     }
-  }
-
-  /** The setting that reapplies a folder's or workspace's last account when it is opened again. */
-  private restoreOnReopen(): boolean {
-    return vscode.workspace.getConfiguration("claudeVscodeAccountManager").get<boolean>(RESTORE_SETTING, true);
   }
 
   /**
@@ -214,6 +207,7 @@ export class WindowAccount implements vscode.Disposable {
   }
 
   private markExit(): void {
+    this.writeHint(this.context.workspaceState.get<string>(ASSIGNED_KEY), Date.now());
     const file = this.exitMarkerPath();
     if (!file) {
       return;
@@ -231,74 +225,18 @@ export class WindowAccount implements vscode.Disposable {
   }
 
   private hasWorkspace(): boolean {
-    return Boolean(vscode.workspace.workspaceFile) || (vscode.workspace.workspaceFolders?.length ?? 0) > 0;
+    return workspaceKey() !== undefined;
   }
 
-  private pendingDir(): string {
-    return path.join(this.context.globalStorageUri.fsPath, PENDING_DIR);
+  private storageDir(): string {
+    return this.context.globalStorageUri.fsPath;
   }
 
-  private writePending(record: PendingAssignment): void {
-    try {
-      fs.mkdirSync(this.pendingDir(), { recursive: true });
-      const file = path.join(this.pendingDir(), `${crypto.randomUUID()}.json`);
-      fs.writeFileSync(`${file}.tmp`, JSON.stringify(record), { mode: 0o600 });
-      fs.renameSync(`${file}.tmp`, file);
-    } catch {
-      /* without it the window just starts on the shared login */
+  private writeHint(id: string | undefined, exitedAt?: number): void {
+    const workspace = workspaceKey();
+    if (workspace) {
+      writeWindowHint(this.storageDir(), workspace, id ? { id, exitedAt } : undefined);
     }
-  }
-
-  /**
-   * Takes the oldest pending assignment this window may have. `undefined` when there is
-   * none; `null` when the assignment says "shared login". Only a host that started after
-   * the record was written can take it, so windows restored at startup never do.
-   */
-  private claimPending(): string | null | undefined {
-    const dir = this.pendingDir();
-    let names: string[];
-    try {
-      names = fs.readdirSync(dir).filter((n) => n.endsWith(".json"));
-    } catch {
-      return undefined;
-    }
-    const now = Date.now();
-    const records: Array<{ file: string; record: PendingAssignment }> = [];
-    for (const name of names) {
-      const file = path.join(dir, name);
-      const record = readJsonObject(file) as unknown as PendingAssignment | undefined;
-      if (!record || typeof record.at !== "number" || now - record.at > (record.ttlMs ?? 0)) {
-        try {
-          fs.rmSync(file, { force: true });
-        } catch {
-          /* best effort */
-        }
-        continue;
-      }
-      records.push({ file, record });
-    }
-    records.sort((a, b) => a.record.at - b.record.at);
-    for (const { file, record } of records) {
-      if (this.hostStartedAt < record.at - 2000) {
-        continue; // this window was there before the record: not meant for it
-      }
-      if (record.scope === "folderless" && this.hasWorkspace()) {
-        continue;
-      }
-      const claimed = `${file}.claimed-${process.pid}`;
-      try {
-        fs.renameSync(file, claimed); // only one claimant wins
-      } catch {
-        continue;
-      }
-      try {
-        fs.rmSync(claimed, { force: true });
-      } catch {
-        /* best effort */
-      }
-      return record.id;
-    }
-    return undefined;
   }
 
   /**

@@ -2,7 +2,7 @@
   "name": "claude-vscode-account-manager",
   "displayName": "Claude VSCode Account Manager",
   "description": "Seamlessly switch between Claude accounts and subscriptions in Claude Code, with real-time usage limit tracking.",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "publisher": "unicorntearsproject",
   "author": {
     "name": "unicorntearsproject & Claude"
@@ -37,7 +37,11 @@
   },
   "main": "./dist/extension.js",
   "activationEvents": [
-    "*"
+    "*",
+    "onWebviewPanel:claudeVSCodePanel",
+    "onView:claudeVSCodeSidebar",
+    "onView:claudeVSCodeSidebarSecondary",
+    "onView:claudeVSCodeSessionsList"
   ],
   "capabilities": {
     "untrustedWorkspaces": {

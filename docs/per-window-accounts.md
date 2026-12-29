@@ -15,8 +15,19 @@ together, so they share `process.env`. Claude Code reads `process.env.CLAUDE_CON
 it starts a session and hands its environment to the `claude` process. `WindowAccount`
 (`src/windowAccount.ts`) sets that variable for the window's account:
 
-1. The extension activates at startup (`"*"`), before Claude Code's `onStartupFinished`, and
-   applies the window's account synchronously at the top of `activate`.
+1. The variable is set while the extension's code loads (`src/bootstrap.ts`, `src/earlyAccount.ts`),
+   and the rest of the account is applied synchronously at the top of `activate`. Load time matters:
+   Claude Code picks the `.claude.json` whose login it watches once, in its own `activate`, and a
+   restored Claude panel activates it before `"*"` extensions. Watching the shared file while its
+   sessions use the window's account made every tab re-check the login once a minute (fixed in
+   2.2.2). So this extension also lists Claude Code's early activation events: VS Code loads the
+   code of all extensions waiting for an event before it activates them. Measured with dummy
+   extensions in VS Code 1.139.1 (2026-12-29), the variable was set in time in 5 of 5 starts at load,
+   0 of 5 from `activate` on the same event, and 0 of 2 from `"*"`. This order is VS Code's current
+   behavior, not a documented guarantee.
+   No extension context exists at load, so the account comes from a small file per workspace in
+   `<globalStorage>/window-accounts/` (a copy of the `workspaceState` value), and the storage path
+   from `VSCODE_CODE_CACHE_PATH`. If either is missing, the account is applied at activation.
 2. The account is remembered per workspace (`workspaceState`), because a reload restarts the host and
    the variable is gone. A window without a folder has no workspace to remember it in, so the choice
    travels as a *pending assignment*: one file per promise in `<globalStorage>/pending-windows/`.

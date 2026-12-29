@@ -202,7 +202,7 @@ export function readJsonObject(file: string): Json | undefined {
   }
 }
 
-function writeJsonAtomic(requested: string, value: Json): void {
+export function writeJsonAtomic(requested: string, value: Json): void {
   // A dotfiles setup may symlink ~/.claude.json: write the file it points to, keep the link.
   let file = requested;
   try {

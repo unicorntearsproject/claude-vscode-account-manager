@@ -317,6 +317,15 @@ export function rememberStartupConfigDirEnv(): void {
   startupConfigDirEnv ??= { value: process.env.CLAUDE_CONFIG_DIR };
 }
 
+/** Puts CLAUDE_CONFIG_DIR back to what this process started with. */
+export function restoreStartupConfigDirEnv(): void {
+  if (startupConfigDirEnv?.value === undefined) {
+    delete process.env.CLAUDE_CONFIG_DIR;
+  } else {
+    process.env.CLAUDE_CONFIG_DIR = startupConfigDirEnv.value;
+  }
+}
+
 /** For tests: go back to reading the live environment. */
 export function forgetStartupConfigDirEnv(): void {
   startupConfigDirEnv = undefined;

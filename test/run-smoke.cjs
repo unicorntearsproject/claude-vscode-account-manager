@@ -12,6 +12,7 @@ for (const entry of entries) {
     bundle: true,
     platform: "node",
     format: "cjs",
+    external: ["esbuild"],
     alias: { vscode: "./test/vscode-stub.js" },
     outfile: out,
     logLevel: "warning",

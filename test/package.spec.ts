@@ -20,6 +20,12 @@ for (const r of pkg.capabilities.untrustedWorkspaces.restrictedConfigurations) {
   check(`restricted setting ${r} exists`, r in props);
 }
 
+section("activation");
+check("activates with Claude Code's restored panel and views",
+  ["*", "onWebviewPanel:claudeVSCodePanel", "onView:claudeVSCodeSidebar", "onView:claudeVSCodeSidebarSecondary", "onView:claudeVSCodeSessionsList"]
+    .every((e) => pkg.activationEvents.includes(e)));
+check("bootstrap is the first import", read("src/extension.ts").startsWith('import "./bootstrap";'));
+
 section("versions");
 check("yarn is the package manager, with a lockfile and no npm lockfile", /^yarn@4\./.test(pkg.packageManager ?? "") && fs.existsSync(path.join(root, "yarn.lock")) && !fs.existsSync(path.join(root, "package-lock.json")));
 check("CHANGELOG has a section for the current version", new RegExp(`^## ${pkg.version.replace(/\./g, "\\.")}$`, "m").test(read("CHANGELOG.md")));

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.2.2
+
+- Fixed Claude Code re-checking the login about once a minute in every open tab (each check also
+  left an empty temp folder behind). When a window reopened with a Claude panel, Claude Code started
+  before the window's account was set, watched the shared login, and took the difference for an
+  account change. The account is now set while the extension's code loads, before Claude Code
+  starts. The first start after updating only records each folder's account; the fix applies from
+  the next reload of that window.
+
 ## 2.2.1
 
 - Removed the "Claude Code started before this window's account was applied" warning that appeared

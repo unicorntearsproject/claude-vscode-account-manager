@@ -16,6 +16,7 @@ import {
   readJsonObject,
   seedClaudeJson,
 } from "../src/sharedConfig";
+import { readWindowHint } from "../src/windowHints";
 import { WindowAccount } from "../src/windowAccount";
 import { OAuthCreds } from "../src/types";
 import { check, finish, section } from "./harness";
@@ -356,6 +357,29 @@ async function windowAccountTests(): Promise<void> {
   check("with the setting off, a reload keeps the window's account", t.w.id === ID_A && process.env.CLAUDE_CONFIG_DIR === homeDir(ID_A));
   check("the exit marker is used once", !fs.existsSync(exitMarker));
   delete stub.configValues.restoreAccountOnReopen;
+
+  // 2c. the hint earlyAccount.ts reads follows the assignment
+  reset();
+  stub.workspace.workspaceFolders = [{ uri: "file:///hinted" }];
+  const hint = () => readWindowHint(path.join(root, "storage"), "file:///hinted");
+  t = make();
+  await t.context.workspaceState.update("claudeVscodeAccountManager.windowAccountId", ID_A);
+  t.w.start();
+  check("an account assigned before 2.2.2 gets a hint at the next start", hint()?.id === ID_A);
+  await t.w.assign(ID_B);
+  check("a switch updates the hint", hint()?.id === ID_B);
+  t.w.dispose();
+  check("closing the window stamps the hint", Date.now() - (hint()?.exitedAt ?? 0) < 60_000);
+  await t.w.assign(undefined);
+  check("the shared login removes the hint", hint() === undefined);
+
+  // 2d. the variable was set early, but the account does not apply
+  reset();
+  stub.workspace.workspaceFolders = [{}];
+  process.env.CLAUDE_CONFIG_DIR = homeDir(ID_C);
+  t = make();
+  t.w.start();
+  check("a wrong early account is undone", process.env.CLAUDE_CONFIG_DIR === sharedDir);
 
   // 3. removed account
   reset();
