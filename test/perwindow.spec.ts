@@ -16,7 +16,7 @@ import {
   readJsonObject,
   seedClaudeJson,
 } from "../src/sharedConfig";
-import { readWindowHint } from "../src/windowHints";
+import { assignFolder, hintPath, readAssignment, readWindowHint, writeWindowHint } from "../src/windowHints";
 import { WindowAccount } from "../src/windowAccount";
 import { OAuthCreds } from "../src/types";
 import { check, finish, section } from "./harness";
@@ -298,12 +298,14 @@ async function windowAccountTests(): Promise<void> {
     fs.writeFileSync(path.join(dir, `${name}.json`), JSON.stringify(record));
   };
   const eligibleAt = () => Date.now() - process.uptime() * 1000 - 1000; // before this host started
+  const writeRecord = (record: { workspace: string } & object) => fs.writeFileSync(hintPath(path.join(root, "storage"), record.workspace), JSON.stringify(record));
   const reset = () => {
     delete process.env.CLAUDE_CONFIG_DIR;
     process.env.CLAUDE_CONFIG_DIR = sharedDir;
     stub.workspace.workspaceFolders = undefined;
     stub.workspace.workspaceFile = undefined;
     fs.rmSync(path.join(root, "storage", "pending-windows"), { recursive: true, force: true });
+    fs.rmSync(path.join(root, "storage", "window-accounts"), { recursive: true, force: true });
   };
 
   // 1. nothing assigned
@@ -372,6 +374,39 @@ async function windowAccountTests(): Promise<void> {
   check("closing the window stamps the hint", Date.now() - (hint()?.exitedAt ?? 0) < 60_000);
   await t.w.assign(undefined);
   check("the shared login removes the hint", hint() === undefined);
+
+  // 2c2. the folder's file is the truth; other windows can change it
+  const storage = path.join(root, "storage");
+  const stored = () => t.context.workspaceState.get("claudeVscodeAccountManager.windowAccountId");
+  check("the shared login is recorded as such", readAssignment(storage, "file:///hinted") === null);
+  writeRecord({ version: 1, workspace: "file:///hinted", id: ID_B });
+  t = make();
+  await t.context.workspaceState.update("claudeVscodeAccountManager.windowAccountId", ID_A);
+  t.w.start();
+  check("a version 1 file gives way to the window's own memory", t.w.id === ID_A && readAssignment(storage, "file:///hinted") === ID_A);
+  const moves: Array<string | undefined> = [];
+  t.w.watchAssignment((id) => moves.push(id));
+  await t.w.assign(ID_A);
+  assignFolder(storage, "file:///hinted", ID_B);
+  for (let i = 0; i < 200 && moves.length === 0; i++) await new Promise((r) => setImmediate(() => fs.stat(storage, r)));
+  check("an open window notices another window's change, not its own", moves.length === 1 && moves[0] === ID_B);
+  t.w.dispose();
+  check("closing the window keeps the other window's change", readAssignment(storage, "file:///hinted") === ID_B);
+  t = make();
+  await t.context.workspaceState.update("claudeVscodeAccountManager.windowAccountId", ID_A);
+  t.w.start();
+  check("the next start uses it", t.w.id === ID_B && stored() === ID_B);
+  assignFolder(storage, "file:///hinted", null);
+  t = make();
+  await t.context.workspaceState.update("claudeVscodeAccountManager.windowAccountId", ID_A);
+  t.w.start();
+  check("so does a move to the shared login", t.w.id === undefined && stored() === undefined);
+  writeWindowHint(storage, "file:///hinted\nfile:///second", { id: ID_A });
+  writeWindowHint(storage, "file:///elsewhere", { id: ID_A });
+  assignFolder(storage, "file:///second", ID_B);
+  check("a workspace with several folders follows its folder", readAssignment(storage, "file:///hinted\nfile:///second") === ID_B);
+  check("other folders keep their account", readAssignment(storage, "file:///elsewhere") === ID_A && readAssignment(storage, "file:///hinted") === null);
+  check("a folder without a record gets one", readAssignment(storage, "file:///second") === ID_B);
 
   // 2d. the variable was set early, but the account does not apply
   reset();

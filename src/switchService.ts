@@ -102,7 +102,7 @@ export class SwitchService {
     if ((await this.sync.sharedLoginOwner()) === id) {
       await this.windows.assign(undefined);
       this.reserve?.(id);
-      await this.maybeReload(`Switched to "${profile.label}" (the shared Claude Code login).`);
+      await this.offerReload(`Switched to "${profile.label}" (the shared Claude Code login).`);
       return { ok: true, message: `Switched to "${profile.label}".` };
     }
 
@@ -124,7 +124,7 @@ export class SwitchService {
     // login turns out to be then, not what was merely picked here. Hold it for others meanwhile.
     this.reserve?.(id);
 
-    await this.maybeReload(`Switched to "${profile.label}".`);
+    await this.offerReload(`Switched to "${profile.label}".`);
     return { ok: true, message: `Switched to "${profile.label}".` };
   }
 
@@ -139,12 +139,22 @@ export class SwitchService {
       return { ok: res.ok, message: res.ok ? "Restored the previous account." : res.message };
     }
     await this.windows.assign(undefined);
-    await this.maybeReload("Restored the shared Claude Code login.");
+    await this.offerReload("Restored the shared Claude Code login.");
     return { ok: true, message: "Restored the shared Claude Code login." };
   }
 
+  /** Puts this window's folder back on the shared login. */
+  async useSharedLogin(): Promise<{ ok: boolean; message: string }> {
+    if (!this.windows) {
+      return { ok: false, message: "Per-window accounts are not available." };
+    }
+    await this.windows.assign(undefined);
+    await this.offerReload("This window now uses the shared Claude Code login.");
+    return { ok: true, message: "Switched to the shared login." };
+  }
+
   /** Reload the window automatically or after confirmation (per setting). */
-  private async maybeReload(context: string): Promise<void> {
+  async offerReload(context: string): Promise<void> {
     const auto = vscode.workspace
       .getConfiguration("claudeVscodeAccountManager")
       .get<boolean>("autoReloadAfterSwitch", false);

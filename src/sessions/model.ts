@@ -80,7 +80,8 @@ export function groupSessions(input: GroupingInput): GroupView[] {
     { key: "unknown", label: "Not opened yet", projects: [] },
   ];
   for (const p of sorted) (groups.find((g) => g.key === groupKey(p.path)) ?? groups[groups.length - 1]).projects.push(p);
-  return groups.filter((g) => g.projects.length > 0);
+  // Accounts without projects stay: a project can be dragged onto them.
+  return sorted.length ? groups.filter((g) => g.key !== "unknown" || g.projects.length > 0) : [];
 
   function groupKey(folder: string): string {
     const id = assignments.get(folder);

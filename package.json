@@ -2,7 +2,7 @@
   "name": "claude-vscode-account-manager",
   "displayName": "Claude VSCode Account Manager",
   "description": "Seamlessly switch between Claude accounts and subscriptions in Claude Code, with real-time usage limit tracking.",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "publisher": "unicorntearsproject",
   "author": {
     "name": "unicorntearsproject & Claude"
@@ -411,6 +411,11 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "Claude Code leaves a small status file and key behind when a session's process dies. Remove those of processes that are certainly gone, a day later. Conversations are never touched."
+        },
+        "claudeVscodeAccountManager.sessions.fillRows": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Show the colors you pick in the Sessions view as the row's background. When off, they color its text. The text is adjusted to stay readable either way."
         },
         "claudeVscodeAccountManager.neonTheme": {
           "type": "boolean",

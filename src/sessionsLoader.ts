@@ -15,6 +15,8 @@ export interface SessionsDeps {
   accounts: () => GroupAccount[];
   /** accountUuid of the shared login, when it is a saved account. */
   sharedUuid: () => string | undefined;
+  /** Gives a project's folder another account; undefined is the shared login. */
+  assign: (folder: string, accountId: string | undefined) => Promise<void>;
   themeClass: () => string;
   log: (message: string) => void;
 }

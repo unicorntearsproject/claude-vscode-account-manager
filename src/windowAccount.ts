@@ -12,7 +12,7 @@ import { RELOAD_GAP_MS, restoreOnReopen, takeEarlyClaim, workspaceKey } from "./
 import { claimPending, writePending } from "./pendingWindows";
 import { linkSharedEntries, mergeBackClaudeJson, readJsonObject, seedClaudeJson } from "./sharedConfig";
 import { AccountProfile } from "./types";
-import { writeWindowHint } from "./windowHints";
+import { HINTS_DIR, hintPath, readAssignment, writeWindowHint } from "./windowHints";
 
 const ASSIGNED_KEY = "claudeVscodeAccountManager.windowAccountId";
 const PREVIOUS_KEY = "claudeVscodeAccountManager.windowPreviousAccountId";
@@ -49,6 +49,9 @@ export class WindowAccount implements vscode.Disposable {
   private configDir: string | undefined;
   private claudeJsonBase: Record<string, unknown> | undefined;
   private timer: NodeJS.Timeout | undefined;
+  /** The account this window's folder is known to have; a different one came from another window. */
+  private knownId: string | undefined;
+  private watcher: fs.FSWatcher | undefined;
   private readonly hostStartedAt = Date.now() - process.uptime() * 1000;
 
   constructor(
@@ -78,8 +81,8 @@ export class WindowAccount implements vscode.Disposable {
     const collection = this.context.environmentVariableCollection;
     collection.delete("CLAUDE_CONFIG_DIR"); // collections persist; an unassigned window must not keep an old one
 
-    let id = this.context.workspaceState.get<string>(ASSIGNED_KEY);
-    this.writeHint(id); // also brings in accounts assigned before the hints existed
+    let id = this.rememberedId();
+    this.writeHint(id); // brings in accounts assigned before the files were the truth
     if (id && !restoreOnReopen() && !this.isReload()) {
       id = undefined; // reopened, not reloaded: start on the shared login, keep the choice for later
     }
@@ -104,7 +107,7 @@ export class WindowAccount implements vscode.Disposable {
         this.offerReload();
       }
       if (claimed && this.hasWorkspace()) {
-        void this.context.workspaceState.update(ASSIGNED_KEY, id); // survives later reloads
+        void this.context.workspaceState.update(ASSIGNED_KEY, id);
         this.writeHint(id);
       }
       this.timer = setInterval(() => this.flush(), FLUSH_INTERVAL_MS);
@@ -198,6 +201,7 @@ export class WindowAccount implements vscode.Disposable {
     if (this.timer) {
       clearInterval(this.timer);
     }
+    this.watcher?.close();
     this.flush();
     this.markExit();
     if (this.assignedId && !this.hasWorkspace()) {
@@ -227,7 +231,7 @@ export class WindowAccount implements vscode.Disposable {
   }
 
   private markExit(): void {
-    this.writeHint(this.context.workspaceState.get<string>(ASSIGNED_KEY), Date.now());
+    this.writeHint(this.rememberedId(), Date.now()); // read again: another window may have changed it
     const file = this.exitMarkerPath();
     if (!file) {
       return;
@@ -252,7 +256,47 @@ export class WindowAccount implements vscode.Disposable {
     return this.context.globalStorageUri.fsPath;
   }
 
+  /** This workspace's account: its file, or `workspaceState` while the file is missing or older. */
+  private rememberedId(): string | undefined {
+    const workspace = workspaceKey();
+    const recorded = workspace ? readAssignment(this.storageDir(), workspace) : undefined;
+    const own = this.context.workspaceState.get<string>(ASSIGNED_KEY);
+    if (recorded === undefined) {
+      return own;
+    }
+    const id = recorded ?? undefined;
+    if (id !== own) {
+      void this.context.workspaceState.update(ASSIGNED_KEY, id);
+    }
+    return id;
+  }
+
+  /** Calls `onMoved` when another window gives this window's folder another account. */
+  watchAssignment(onMoved: (id: string | undefined) => void): void {
+    const workspace = workspaceKey();
+    if (!workspace) {
+      return;
+    }
+    const dir = path.join(this.storageDir(), HINTS_DIR);
+    const file = path.basename(hintPath(this.storageDir(), workspace));
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      this.watcher = fs.watch(dir, (_event, name) => {
+        const recorded = name === file ? readAssignment(this.storageDir(), workspace) : undefined;
+        if (recorded === undefined || (recorded ?? undefined) === this.knownId) {
+          return;
+        }
+        this.knownId = recorded ?? undefined;
+        onMoved(this.knownId);
+      });
+      this.watcher.on("error", () => undefined); // the next start reads the file anyway
+    } catch {
+      /* same */
+    }
+  }
+
   private writeHint(id: string | undefined, exitedAt?: number): void {
+    this.knownId = id;
     const workspace = workspaceKey();
     if (workspace) {
       writeWindowHint(this.storageDir(), workspace, id ? { id, exitedAt } : undefined);

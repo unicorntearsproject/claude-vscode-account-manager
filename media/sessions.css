@@ -107,8 +107,37 @@ button:focus-visible,
 .actions { display: none; gap: 2px; }
 .row:hover .actions, .row:focus-within .actions { display: flex; }
 .row:hover .what, .row:focus-within .what { display: none; }
-.act { height: 18px; min-width: 20px; padding: 0 3px; border: 0; border-radius: 3px; background: transparent; color: var(--muted); font-family: var(--vscode-editor-font-family, monospace); font-size: 10px; }
+.act { height: 18px; min-width: 20px; padding: 0 3px; border: 0; border-radius: 3px; background: transparent; color: var(--muted); font-family: var(--vscode-editor-font-family, monospace); font-size: 12px; line-height: 1; }
 .act:hover { background: var(--vscode-toolbar-hoverBackground); color: inherit; }
+.row:hover .counts, .row:focus-within .counts { display: none; }
+.row[draggable="true"]:active { cursor: grabbing; }
+.drop { background: var(--hover); box-shadow: inset 2px 0 var(--accent); }
+
+/* Rows filled with a color the user picked: the row's text color is computed for it. */
+.filled { margin-bottom: 1px; }
+.filled .name, .filled .title, .filled .what, .filled .twist, .filled .count, .filled .other, .filled .act { color: inherit !important; text-shadow: none !important; }
+.filled:hover { filter: brightness(1.1); }
+
+#probe { background-color: var(--vscode-sideBar-background); }
+#colors {
+  position: fixed;
+  right: 8px;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 16px);
+  padding: 8px;
+  background: var(--vscode-menu-background, var(--vscode-sideBar-background));
+  border: 1px solid var(--vscode-menu-border, var(--accent));
+  border-radius: 6px;
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow);
+}
+.swatch { width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; }
+.swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--vscode-foreground); }
+#colors input { width: 28px; height: 22px; padding: 0; border: 0; background: none; cursor: pointer; }
+
 .more { color: var(--muted); }
 .more .title { padding-left: 13px; }
 #empty { color: var(--muted); text-align: center; }

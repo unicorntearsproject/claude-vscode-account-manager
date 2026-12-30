@@ -84,6 +84,7 @@ export const SETTINGS_LAYOUT: SectionLayout[] = [
       { key: "sessions.statusBar", label: "Count sessions that need you in the status bar", dependsOn: "sessions.enabled" },
       { key: "sessions.openInNewWindow", label: "Open other projects in a new window", dependsOn: "sessions.enabled" },
       { key: "sessions.cleanLeftovers", label: "Clean up after ended sessions", dependsOn: "sessions.enabled" },
+      { key: "sessions.fillRows", label: "Use picked colors as the background", dependsOn: "sessions.enabled" },
     ],
   },
   {

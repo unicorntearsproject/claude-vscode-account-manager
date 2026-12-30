@@ -28,6 +28,7 @@ import { CredentialSync, CurrentAccountState } from "./credentialSync";
 import { hasUsableOAuthCreds, sameNonEmptyToken } from "./credentialValidation";
 import { CredentialsManager, sharedConfigDir, sharedConfigFile } from "./credentials";
 import { SessionsLoader } from "./sessionsLoader";
+import { assignFolder } from "./windowHints";
 import { readJsonObject } from "./sharedConfig";
 import { themeClass, watchTheme } from "./ui/theme";
 import {
@@ -1512,11 +1513,40 @@ export function activate(context: vscode.ExtensionContext): void {
       return undefined; // not logged in
     }
   };
+  /** A project got another account in the Sessions view. Its open window, if any, notices by itself. */
+  const assignProject = async (folder: string, id: string | undefined): Promise<void> => {
+    const uri = vscode.Uri.file(folder).toString();
+    if (vscode.workspace.workspaceFolders?.some((f) => f.uri.toString() === uri)) {
+      if (id) {
+        await vscode.commands.executeCommand("claudeVscodeAccountManager.switchAccount", id);
+      } else {
+        const result = await switchService.useSharedLogin();
+        output.info(result.message);
+      }
+      return;
+    }
+    const label = id ? store.get(id)?.label ?? "that account" : "the shared login";
+    // As in SwitchService: the shared login's own account is used from there, never copied.
+    const target = id && (await sync.sharedLoginOwner()) !== id ? id : null;
+    if (target && !(await sync.prepareHomeDir(target)).ok) {
+      void vscode.window.showWarningMessage(`"${label}" cannot be used right now: its login has to be renewed first (Reauthorize in the Accounts view).`);
+      return;
+    }
+    assignFolder(context.globalStorageUri.fsPath, uri, target);
+    void vscode.window.showInformationMessage(
+      `${path.basename(folder)} now uses ${label}. Chats that are running keep their account until their window reloads.`
+    );
+  };
+  windows.watchAssignment((id) => {
+    const label = id ? store.get(id)?.label ?? "another account" : "the shared login";
+    void switchService.offerReload(`Another window moved this project to ${label}.`);
+  });
   const sessions = new SessionsLoader({
     context,
     configDir: sharedConfigDir(),
     accounts: () => store.list().map((p) => ({ id: p.id, label: p.label, uuid: p.authAccountUuid })),
     sharedUuid: sharedLoginUuid,
+    assign: assignProject,
     themeClass,
     log: (message) => output.info(message),
   });

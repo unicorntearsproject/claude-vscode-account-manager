@@ -30,6 +30,8 @@ export function sessionsHtml(webview: vscode.Webview, extensionUri: vscode.Uri, 
   <div id="summary" role="status"></div>
   <div id="tree" role="tree" aria-label="Claude sessions"></div>
   <p id="empty" class="hidden"></p>
+  <div id="colors" class="hidden" role="dialog"></div>
+  <span id="probe" class="hidden"></span>
   <script nonce="${nonce}" src="${script}"></script>
 </body>
 </html>`;

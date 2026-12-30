@@ -3,6 +3,7 @@ import * as path from "path";
 import * as vscode from "vscode";
 import type { SessionsDeps, SessionsFeature } from "../sessionsLoader";
 import { readFolderAccounts } from "../windowHints";
+import { cleanChoices, ColorKind, isHex } from "./color";
 import { claimHandoff, handoffDir } from "./handoff";
 import { groupSessions, needsCount } from "./model";
 import { openHere, openInTerminal, openSession, windowFolders } from "./opener";
@@ -10,6 +11,7 @@ import { SharedIndex } from "./sharedIndex";
 import { SessionEntry } from "./types";
 import { sessionsHtml } from "./view";
 
+const COLORS_KEY = "claudeVscodeAccountManager.sessionColors";
 const BY_ACCOUNT_KEY = "claudeVscodeAccountManager.sessionsByAccount";
 
 /** Entry point of dist/sessions.js, loaded by sessionsLoader.ts once sessions are needed. */
@@ -99,6 +101,8 @@ class Sessions implements SessionsFeature {
       type: "state",
       loading: this.sessions === undefined,
       byAccount,
+      colors: cleanChoices(this.deps.context.globalState.get(COLORS_KEY)),
+      fill: this.setting("fillRows", false),
       groups: groupSessions({
         sessions: this.sessions ?? [],
         accounts: this.deps.accounts(),
@@ -132,6 +136,17 @@ class Sessions implements SessionsFeature {
       await vscode.commands.executeCommand("claude-vscode.editor.open");
       return;
     }
+    if (m.type === "color") return this.setColor(m.kind, m.key, m.color);
+    if (m.type === "assign" || m.type === "pickAccount") {
+      const project = this.projectPaths().find((p) => p === m.project);
+      if (!project) return;
+      const target = m.type === "assign" ? m.account : await this.pickAccount(project);
+      if (target === "shared" || this.deps.accounts().some((a) => a.id === target)) {
+        await this.deps.assign(project, target === "shared" ? undefined : (target as string));
+        this.refresh();
+      }
+      return;
+    }
     // Everything else names a session; only ones in the list count, so the page cannot pass in a path.
     const session = this.sessions?.find((s) => s.id === m.id);
     if (!session) return;
@@ -154,6 +169,28 @@ class Sessions implements SessionsFeature {
         vscode.window.setStatusBarMessage("Session ID copied", 2000);
         break;
     }
+  }
+
+  private async setColor(kind: unknown, key: unknown, color: unknown): Promise<void> {
+    if ((kind !== "account" && kind !== "project" && kind !== "session") || typeof key !== "string") return;
+    const choices = cleanChoices(this.deps.context.globalState.get(COLORS_KEY));
+    if (isHex(color)) choices[kind as ColorKind][key] = color;
+    else delete choices[kind as ColorKind][key];
+    await this.deps.context.globalState.update(COLORS_KEY, choices);
+    this.refresh();
+  }
+
+  /** The keyboard's way to do what dragging a project does. */
+  private async pickAccount(project: string): Promise<string | undefined> {
+    const items = [
+      ...this.deps.accounts().map((a) => ({ label: a.label, id: a.id })),
+      { label: "Shared login", description: "the normal Claude Code login", id: "shared" },
+    ];
+    return (await vscode.window.showQuickPick(items, { title: `Account for ${path.basename(project)}` }))?.id;
+  }
+
+  private projectPaths(): string[] {
+    return [...new Set((this.sessions ?? []).map((s) => this.projectOf(s)))];
   }
 
   private projectOf(session: SessionEntry): string {

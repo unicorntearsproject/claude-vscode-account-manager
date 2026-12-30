@@ -2,6 +2,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { claimHandoff, leaveHandoff } from "../src/sessions/handoff";
+import { cleanChoices, contrast, MIN_CONTRAST, readableOn, textOn } from "../src/sessions/color";
 import { containingFolder, groupSessions, needsCount, projectLabels } from "../src/sessions/model";
 import { END_BYTES, MAX_CATCH_UP, readAppended, readEnds } from "../src/sessions/reader";
 import { cleanLeftovers, LEFTOVER_AGE_MS, ProcessCheck, readRunning } from "../src/sessions/running";
@@ -131,7 +132,8 @@ async function main(): Promise<void> {
   const groups = groupSessions({ sessions, accounts, assignments, here: ["/w/site"], byAccount: true });
   const paths = (key: string) => groups.find((g) => g.key === key)?.projects.map((p) => p.path).sort().join() ?? "";
   check("projects are grouped by assigned account", paths("A") === "/w/app" && paths("shared") === "/w/gone,/w/site" && paths("unknown") === "/w/application,/w/new");
-  check("empty accounts are left out", !groups.some((g) => g.key === "B"));
+  check("an account without projects is there to drop one on", groups.find((g) => g.key === "B")?.projects.length === 0);
+  check("with no sessions there are no groups", groupSessions({ sessions: [], accounts, assignments, here: [], byAccount: true }).length === 0);
   const app = groups[0].projects[0].sessions;
   check("a session needing the user comes first", app[0].id === sid(2));
   check("a session run on another account says which", app[1].otherAccount === "Home" && app[0].otherAccount === undefined);
@@ -139,6 +141,15 @@ async function main(): Promise<void> {
   check("without accounts it is one list", groupSessions({ sessions, accounts, assignments, here: [], byAccount: false }).length === 1);
   check("a folder only contains real subfolders", containingFolder(["/w/app", "/w"], "/w/application") === "/w" && containingFolder(["/w/app"], "/w/application") === undefined);
   const labels = projectLabels(["/a/api", "/b/api", "/c/web"]);
+  section("colors");
+  const grid = ["00", "33", "66", "80", "99", "cc", "ff"];
+  const all = grid.flatMap((r) => grid.flatMap((g) => grid.map((b) => `#${r}${g}${b}`)));
+  check("contrast matches WCAG's extremes", Math.abs(contrast("#000000", "#ffffff") - 21) < 0.01 && contrast("#123456", "#123456") === 1);
+  check("text on any fill is readable", all.every((c) => contrast(textOn(c), c) >= MIN_CONTRAST));
+  check("any color is readable as text on any background", all.every((bg) => all.every((c) => contrast(readableOn(c, bg), bg) >= MIN_CONTRAST)));
+  check("a readable color is left alone", readableOn("#19e3ff", "#07060d") === "#19e3ff");
+  const cleaned = cleanChoices({ account: { A: "#ff2bd6", B: "red", C: 4 }, project: "x", session: { s: "#00FF00;x" }, other: {} });
+  check("malformed stored colors are dropped", JSON.stringify(cleaned) === JSON.stringify({ account: { A: "#ff2bd6" }, project: {}, session: {} }));
   check("equal names get their parent", labels.get("/a/api") === "a/api" && labels.get("/c/web") === "web");
   check("only certain needs are counted", needsCount([s(1, "/", { state: "needs" }), s(2, "/", { state: "maybe" })]) === 1);
 

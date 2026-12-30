@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.4.0
+
+- **Give any project another account from the Sessions view**: drag it onto the account, or use its
+  ⇄ button. If the project is open in another window, that window offers the reload it needs (or
+  reloads by itself with `autoReloadAfterSwitch`). Projects can also go back to the shared login.
+- **Colors** for accounts, projects and sessions, from a palette or your own. `sessions.fillRows`
+  shows them as the background instead of the text. The text always stays readable.
+- Accounts without projects are listed too, so a project can be dropped on them.
+- A folder's account is now kept in a file that all windows share. Existing choices are taken over
+  when a folder is next opened. Reload windows that still run an older version: until then they can
+  write their own choice back when they close.
+- Keyboard: Tab reaches a row's buttons.
+
 ## 2.3.0
 
 - New **Sessions** view: every Claude Code session on this computer by account and project, with what

@@ -26,9 +26,9 @@ it starts a session and hands its environment to the `claude` process. `WindowAc
    0 of 5 from `activate` on the same event, and 0 of 2 from `"*"`. This order is VS Code's current
    behavior, not a documented guarantee.
    No extension context exists at load, so the account comes from a small file per workspace in
-   `<globalStorage>/window-accounts/` (a copy of the `workspaceState` value), and the storage path
+   `<globalStorage>/window-accounts/` (see "Who decides a folder's account"), and the storage path
    from `VSCODE_CODE_CACHE_PATH`. If either is missing, the account is applied at activation.
-2. The account is remembered per workspace (`workspaceState`), because a reload restarts the host and
+2. The account is remembered per workspace, because a reload restarts the host and
    the variable is gone. A window without a folder has no workspace to remember it in, so the choice
    travels as a *pending assignment*: one file per promise in `<globalStorage>/pending-windows/`.
    A window claims one by renaming the file (only one claimant can win, so "Open all" gives each
@@ -36,7 +36,7 @@ it starts a session and hands its environment to the `claude` process. `WindowAc
    (windows restored at startup never take one) and, for empty-window promises, only while it has
    no folder. An assigned empty window also leaves a 20-second promise when its host stops, so
    opening a folder in it (which restarts the host) carries the account over; the claimed account is
-   then saved in the new workspace's `workspaceState`.
+   then recorded for the new workspace.
    With `restoreAccountOnReopen` off, a folder that is opened again starts on the shared login
    (its account stays remembered). A reload still keeps the account: the stopping host writes a
    `window-exit` marker in the workspace's storage, and a host that starts within 15 seconds of it
@@ -117,5 +117,19 @@ watches that account's `.claude.json` from the second start of a folder on. On a
 there is no record to read at load time, so Claude Code may watch the shared login until the next
 reload; the extension then offers that reload.
 
-`window-accounts/` also records folders on the shared login (`id: null`), so the Sessions view can
-tell them from folders it knows nothing about.
+## Who decides a folder's account
+
+`<globalStorage>/window-accounts/` holds one file per workspace: `{version, workspace, id, exitedAt?}`.
+`id: null` is the shared login, which differs from a missing file (nothing known yet).
+
+- **Version 2** (since 2.4.0) is the truth, so any window can change any folder's account.
+  `workspaceState` only follows it.
+- **Version 1** (2.2.2 and 2.3.0) was a copy of `workspaceState`. While a file is missing or version 1,
+  `workspaceState` still decides, and the folder's next start writes version 2.
+- An open window watches its own file. When another window changes it, it offers a reload, or reloads
+  if `autoReloadAfterSwitch` is on. When a window closes it reads the file again before stamping it, so
+  it does not undo such a change.
+- Assigning a folder also changes recorded workspaces made of several folders that include it. A
+  `.code-workspace` file has its own record and is not changed.
+- A window still running 2.3.0 writes version 1 from its own memory when it closes, which undoes a
+  change made meanwhile. Reloading every window once after the update avoids that.

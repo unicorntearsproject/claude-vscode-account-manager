@@ -1,6 +1,7 @@
 // The Sessions view: accounts, their projects and sessions as an ARIA tree. The extension sends
 // the grouped list; this page only draws it, filters it and reports clicks.
 import { isLive } from "../src/sessions/model";
+import { paint, pickColor } from "./sessionColors";
 
 const FIRST_ROWS = 6;
 const vscode = acquireVsCodeApi();
@@ -13,6 +14,8 @@ const showAll = new Set();
 let liveOnly = saved.liveOnly === true;
 let state = { groups: [], loading: true, byAccount: true };
 let focusKey;
+/** Path of the project being dragged. Redrawing would end the drag, so that waits. */
+let dragged;
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -67,6 +70,67 @@ function counts(sessions) {
   return box;
 }
 
+/** The buttons a row shows while it is hovered or focused. */
+function actions(list) {
+  const box = el("span", "actions");
+  for (const [glyph, label, run] of list) {
+    const button = el("button", "act", glyph);
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.tabIndex = -1;
+    button.addEventListener("click", (e) => {
+      e.stopPropagation();
+      run(button);
+    });
+    box.append(button);
+  }
+  return box;
+}
+
+const colorOf = (kind, key) => state.colors?.[kind]?.[key];
+
+function colorAction(kind, key, name) {
+  const refocus = (yes) => yes && tree.querySelector('.row[tabindex="0"]')?.focus();
+  const pick = (color) => vscode.postMessage({ type: "color", kind, key, color });
+  return ["◐", "Color", (button) => pickColor(button, name, colorOf(kind, key), pick, refocus)];
+}
+
+/** Dropping a project anywhere in an account's part of the list gives it that account. */
+function dropTarget(node, group) {
+  if (!state.byAccount || group.key === "unknown") return;
+  node.dataset.group = group.key;
+  const mark = (on) => {
+    for (const r of tree.children) r.classList.toggle("drop", on && r.dataset.group === group.key);
+  };
+  const accepts = () => dragged !== undefined && !group.projects.some((p) => p.path === dragged);
+  node.addEventListener("dragover", (e) => {
+    if (!accepts()) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    mark(true);
+  });
+  node.addEventListener("dragleave", () => mark(false));
+  node.addEventListener("drop", (e) => {
+    if (!accepts()) return;
+    e.preventDefault();
+    mark(false);
+    vscode.postMessage({ type: "assign", project: dragged, account: group.key });
+  });
+}
+
+function draggable(node, project) {
+  node.draggable = true;
+  node.addEventListener("dragstart", (e) => {
+    dragged = project.path;
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", project.label);
+  });
+  node.addEventListener("dragend", () => {
+    dragged = undefined;
+    render();
+  });
+}
+
 function sessionRow(session, level) {
   const when = ago(session.at);
   const what = isLive(session.state) && session.detail ? session.detail : when;
@@ -78,24 +142,20 @@ function sessionRow(session, level) {
   node.append(el("span", "dot"), el("span", "title", session.title));
   if (session.otherAccount) node.append(el("span", "other", "⇄"));
   node.append(el("span", "what", what));
-  const actions = el("span", "actions");
-  for (const [type, glyph, label] of [["terminal", ">_", "Open in a terminal"], ["copyId", "#", "Copy the session ID"]]) {
-    const button = el("button", "act", glyph);
-    button.title = label;
-    button.setAttribute("aria-label", label);
-    button.tabIndex = -1;
-    button.addEventListener("click", (e) => {
-      e.stopPropagation();
-      vscode.postMessage({ type, id: session.id });
-    });
-    actions.append(button);
-  }
-  node.append(actions);
+  const post = (type) => () => vscode.postMessage({ type, id: session.id });
+  node.append(
+    actions([
+      [">_", "Open in a terminal", post("terminal")],
+      ["#", "Copy the session ID", post("copyId")],
+      colorAction("session", session.id, session.title),
+    ])
+  );
+  paint(node, node.querySelector(".title"), colorOf("session", session.id), state.fill);
   node.addEventListener("click", () => vscode.postMessage({ type: "open", id: session.id }));
   return node;
 }
 
-function visibleGroups() {
+function visibleGroups(filtering) {
   const words = byId("filter").value.toLowerCase().split(/\s+/).filter(Boolean);
   const keep = (s, p) => {
     if (liveOnly && !isLive(s.state)) return false;
@@ -107,12 +167,13 @@ function visibleGroups() {
       ...g,
       projects: g.projects.map((p) => ({ ...p, sessions: p.sessions.filter((s) => keep(s, p)) })).filter((p) => p.sessions.length),
     }))
-    .filter((g) => g.projects.length);
+    .filter((g) => g.projects.length || !filtering);
 }
 
 function render() {
-  const groups = visibleGroups();
+  if (dragged !== undefined) return;
   const filtering = byId("filter").value.trim() !== "" || liveOnly;
+  const groups = visibleGroups(filtering);
   const hadFocus = tree.contains(document.activeElement);
   const rows = [];
   for (const group of groups) {
@@ -125,7 +186,9 @@ function render() {
       const node = branch(1, key, "group", `Account ${group.label}, ${group.projects.length} projects`, groupOpen);
       if (group.hue !== undefined) node.style.setProperty("--hue", String(group.hue));
       node.classList.toggle("colored", group.hue !== undefined);
-      node.append(el("span", "name", group.label), counts(all));
+      node.append(el("span", "name", group.label), counts(all), actions([colorAction("account", group.key, group.label)]));
+      paint(node, node.querySelector(".name"), colorOf("account", group.key), state.fill);
+      dropTarget(node, group);
       rows.push(node);
     }
     if (!groupOpen) continue;
@@ -135,10 +198,23 @@ function render() {
       const node = branch(base + 1, key, `project${project.here ? " here" : ""}`, `Project ${project.label}, ${project.sessions.length} sessions`, open);
       node.title = project.path + (project.here ? "\nOpen in this window" : "");
       node.append(el("span", "name", project.label), counts(project.sessions));
+      node.append(
+        actions([
+          ["⇄", "Change the account", () => vscode.postMessage({ type: "pickAccount", project: project.path })],
+          colorAction("project", project.path, project.label),
+        ])
+      );
+      paint(node, node.querySelector(".name"), colorOf("project", project.path), state.fill);
+      if (state.byAccount) draggable(node, project);
+      dropTarget(node, group);
       rows.push(node);
       if (!open) continue;
       const limit = showAll.has(key) ? Infinity : Math.max(FIRST_ROWS, project.sessions.filter((s) => isLive(s.state)).length);
-      for (const session of project.sessions.slice(0, limit)) rows.push(sessionRow(session, base + 2));
+      for (const session of project.sessions.slice(0, limit)) {
+        const node = sessionRow(session, base + 2);
+        dropTarget(node, group);
+        rows.push(node);
+      }
       if (project.sessions.length > limit) {
         const more = row(base + 2, `m:${project.path}`, "more", `Show ${project.sessions.length - limit} more sessions`);
         more.append(el("span", "title", `+ ${project.sessions.length - limit} more`));
@@ -154,7 +230,7 @@ function render() {
   tree.replaceChildren(...rows);
   const current = rows.find((r) => r.dataset.key === focusKey) || rows[0];
   if (current) {
-    current.tabIndex = 0;
+    makeCurrent(current);
     if (hadFocus) current.focus();
   }
   summarize(groups);
@@ -175,17 +251,25 @@ function summarize(groups) {
   byId("group").setAttribute("aria-pressed", String(state.byAccount));
 }
 
+/** One row at a time is in the tab order, followed by its buttons. */
+function makeCurrent(node) {
+  for (const n of tree.querySelectorAll('[tabindex="0"]')) n.tabIndex = -1;
+  node.tabIndex = 0;
+  for (const button of node.querySelectorAll(".act")) button.tabIndex = 0;
+}
+
 function moveFocus(node) {
   if (!node) return;
-  for (const r of tree.querySelectorAll('[tabindex="0"]')) r.tabIndex = -1;
-  node.tabIndex = 0;
+  makeCurrent(node);
   focusKey = node.dataset.key;
   node.focus();
 }
 
 tree.addEventListener("focusin", (e) => {
   const node = e.target.closest(".row");
-  if (node) focusKey = node.dataset.key;
+  if (!node) return;
+  focusKey = node.dataset.key;
+  makeCurrent(node);
 });
 
 tree.addEventListener("keydown", (e) => {

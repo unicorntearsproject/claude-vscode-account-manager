@@ -1,6 +1,6 @@
 # Sessions sidebar: plan
 
-Owner: unicorntearsproject · Status: 2.3.0 built, 2.4.0 next · Last updated: 2026-12-30
+Owner: unicorntearsproject · Status: 2.4.0 built, 2.5.0 next · Last updated: 2026-12-30
 
 A sidebar view that lists every Claude Code session on the machine by account and project, shows which
 ones are working or need you, and moves projects between accounts. Why it lives in this extension:
@@ -116,6 +116,7 @@ SESSIONS                              [filter] [group: account ▾]
 
 - **A project appears once, under the account it is assigned to.** A session that ran on another
   account carries that account's color.
+- Accounts without projects are listed, so a project can be dropped on them.
 - **Not known yet** holds projects not opened since assignments became readable across windows (2.5).
 - Projects are labeled with the folder's own name, plus its parent when two names collide.
 - Click a session to open it. Its menu opens it in a terminal, copies the ID or sets a color.
@@ -166,12 +167,15 @@ extension removes them (owner, 2026-12-29), with the setting `sessions.cleanLeft
 
 ### 2.5 Assignments other windows can read and change
 
-Since 2.2.2, `src/windowHints.ts` keeps one file per workspace with its account, but `workspaceState`
-is the truth and each window rewrites its file at start. A change made from another window would be
-lost. For drag and drop:
+Built in 2.4.0; how it works now is in
+[per-window accounts](../per-window-accounts.md#who-decides-a-folders-account). The reasoning:
+
+From 2.2.2 to 2.3.0, `src/windowHints.ts` kept one file per workspace with its account, but `workspaceState`
+was the truth and each window rewrote its file at start. A change made from another window would have
+been lost. For drag and drop:
 
 1. The file becomes the truth. `workspaceState` is copied into it once, where no file exists.
-2. "Shared login" becomes an explicit value. Today it is a missing file, which the migration could not
+2. "Shared login" becomes an explicit value. Before, it was a missing file, which the migration could not
    tell apart from "never recorded".
 3. The file format gets version 2, with a migration from version 1.
 4. An open window watches its own file and offers a reload, or reloads if `autoReloadAfterSwitch` is on.
@@ -181,7 +185,8 @@ Sessions started in a subfolder belong to the workspace folder that contains the
 ### 2.6 Colors
 
 Text and background colors per account, and per project or session, from a palette or a custom value.
-Text on a background always meets WCAG AA contrast (4.5:1), computed. Everything else uses VS Code's
+Text on a background always meets WCAG AA contrast (4.5:1), computed. Choices are kept in
+`globalState`; one setting, `sessions.fillRows`, picks text or background for all of them. Everything else uses VS Code's
 theme colors.
 
 ### 2.7 Files
@@ -207,7 +212,7 @@ webview/sessions/ list, keyboard, drag and drop, details
 | --- | --- | --- |
 | **First**, done 2026-12-30 | Confirm 2.2.2 in real windows | Both windows reloaded once after their first start watch their own account and stopped re-checking. Two that were not reloaded still did, which 2.3.0 now offers to fix |
 | **2.3.0**, built | Read-only list, live status, "needs you", status bar count, filter, open a session, cleanup of leftover files, keyboard and screen-reader support | Session count equals a count of the files; first list under 1.5 s on the data in 1.1 (0.73 s of it reading); account startup no slower than 2.2.2 |
-| **2.4.0** | Assignments as files, assign by menu and by drag, colors | A project dragged in one window starts its next session on the new account in another |
+| **2.4.0**, built | Assignments as files, assign by menu and by drag, colors | A project dragged in one window starts its next session on the new account in another |
 | **2.5.0** | Session details: current activity, recent tools, subagent tree; optional notifications | The tree matches the subagent files of three real sessions |
 
 Spikes:
@@ -229,6 +234,10 @@ network, made-up sessions):
 - **S4** Yes, for opening: the session had no running-session files at all and opened normally.
 - 2.3.0 measured on the owner's 195 sessions: all listed, first read 0.44 s, a rescan 9 ms, 20 MB of
   memory. Its startup code loads in 9 to 12 ms (2.2.2: 12 to 17 ms).
+
+2.4.0, same setup with two windows (2026-12-30): a project open in the first window was dragged onto
+another account in the second with real mouse input. With `autoReloadAfterSwitch` on, the first
+window reloaded by itself, and Claude Code watched the new account's folder from its start.
 
 S1 is open: no permission prompt came up while sampling. Until then, prompts are only guessed.
 

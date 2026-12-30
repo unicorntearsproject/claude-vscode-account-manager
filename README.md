@@ -106,8 +106,12 @@ project uses. Click a session to open it. One from another project opens in that
 
 - **⇄** marks a session that ran on another account than its project uses now.
 - **Live** shows only running sessions. **Accounts** switches the grouping by account on and off.
+- **Give a project another account**: drag it onto the account, or use its **⇄** button. If the project
+  is open in another window, that window offers a reload; running chats keep their account until then.
+- **Colors**: the **◐** button on an account, project or session. `sessions.fillRows` uses them as the
+  background instead of the text. The text is adjusted to stay readable.
 - Projects under **Not opened yet** have not been opened since folders' accounts are recorded.
-- Keyboard: arrow keys move, open and close; Enter opens; Right on a session reaches its buttons.
+- Keyboard: arrow keys move, open and close; Enter opens; Tab reaches a row's buttons.
 - One window reads for all the others, and only the ends of each file, so it stays light with many
   windows and very large sessions. Sessions are read, never changed.
 
@@ -243,6 +247,7 @@ All settings start with `claudeVscodeAccountManager.`.
 | `sessions.statusBar` | `true` | Count the sessions that need you in the status bar |
 | `sessions.openInNewWindow` | `true` | Open a session of a project that is not open in a new window; off uses this window |
 | `sessions.cleanLeftovers` | `true` | Remove the status file and key of sessions whose process is gone, a day later; conversations are never touched |
+| `sessions.fillRows` | `false` | Use the colors you pick as the row's background; off colors its text |
 | `neonTheme` | `true` | The extension's own neon look; off follows your VS Code theme. High-contrast themes always keep VS Code's colors |
 | `neonEffects` | `true` | Pulse the lights of running sessions; the system's reduced-motion setting always wins |
 | `credentialsPath` | `""` | Custom path to `.credentials.json` (empty means `~/.claude/.credentials.json`). On macOS its folder selects Claude Code's Keychain item. Not used by windows on their own account |
