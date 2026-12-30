@@ -114,7 +114,7 @@ SESSIONS                              [filter] [group: account ▾]
 
 - **A project appears once, under the account it is assigned to.** A session that ran on another
   account carries that account's color.
-- **Not known yet** holds projects not opened since assignments became readable across windows (2.4).
+- **Not known yet** holds projects not opened since assignments became readable across windows (2.5).
 - Projects are labeled with the folder's own name, plus its parent when two names collide.
 - Click a session to open it. Its menu opens it in a terminal, copies the ID or sets a color.
 - Subagents are hidden in the list and shown in the session's details.
@@ -131,7 +131,7 @@ SESSIONS                              [filter] [group: account ▾]
   `subagents/` folder is watched while its details are open.
 - **Bounded reads:** the first and last 64 KB per file, then only appended bytes. After a gap over
   1 MB, it starts again from the last 64 KB.
-- **Privacy:** read-only, no network, no server. The index file has owner-only permissions and holds
+- **Privacy:** session files are only read (except the cleanup in 2.4), no network, no server. The index file has owner-only permissions and holds
   titles, paths, status and account IDs, but no messages, tool output or tokens. For an untitled
   session, the title is the first 60 characters of its first prompt. Prompts are never logged.
 
@@ -148,7 +148,21 @@ SESSIONS                              [filter] [group: account ▾]
 Notifications are off by default. When on, each event notifies once across all windows, using
 `claimMarker` from `src/pollLease.ts`. The 30 s is *(estimate)* and will be tuned.
 
-### 2.4 Assignments other windows can read and change
+### 2.4 Cleaning up leftover running-session files
+
+Claude Code leaves `sessions/<pid>.json` and its `.key` file behind when a session's process dies. The
+extension removes them (owner, 2026-12-29), with the setting `sessions.cleanLeftovers`, on by default.
+
+- A pair is removed only when its process is gone, or its PID now belongs to a process with a different
+  start time, and the file has not changed for 24 hours. If either is uncertain, it stays.
+- `pidDomain` must match that of a live session on this machine, because a process in a container or on
+  another machine sharing the folder looks dead from here.
+- `.key` files are deleted by name and never opened. Session transcripts are never touched.
+- The reader that holds the lease does it once per start and logs the count.
+- Where the start time cannot be read (Windows, macOS), only a missing process counts.
+- Before release: confirm that resuming a session works after its leftover files are gone (S4).
+
+### 2.5 Assignments other windows can read and change
 
 Since 2.2.2, `src/windowHints.ts` keeps one file per workspace with its account, but `workspaceState`
 is the truth and each window rewrites its file at start. A change made from another window would be
@@ -162,13 +176,13 @@ lost. For drag and drop:
 
 Sessions started in a subfolder belong to the workspace folder that contains them.
 
-### 2.5 Colors
+### 2.6 Colors
 
 Text and background colors per account, and per project or session, from a palette or a custom value.
 Text on a background always meets WCAG AA contrast (4.5:1), computed. Everything else uses VS Code's
 theme colors.
 
-### 2.6 Files
+### 2.7 Files
 
 ```text
 src/sessions/
@@ -177,7 +191,7 @@ src/sessions/
   transcript.ts   records to session facts               (adapted)
   tools.ts        one-line tool descriptions             (adapted)
   attention.ts    activity and "needs you"               (adapted)
-  running.ts      sessions/<pid>.json, process check
+  running.ts      sessions/<pid>.json, process check, cleanup
   model.ts        sessions, projects, account groups
   leader.ts       lease, index file, watching
   opener.ts       open here, in another window, in a terminal
@@ -189,8 +203,8 @@ webview/sessions/ list, keyboard, drag and drop, details
 
 | Release | Scope | Done when |
 | --- | --- | --- |
-| **First** | Confirm 2.2.2 in real windows; spikes S1 to S3 | The login re-check no longer appears in Claude Code's log after two reloads |
-| **2.3.0** | Read-only list, live status, "needs you", status bar count, filter, open a session, keyboard and screen-reader support | Session count equals a count of the files; first list under 1.5 s on the data in 1.1 (0.73 s of it reading); account startup no slower than 2.2.2 |
+| **First** | Confirm 2.2.2 in real windows; spikes S1 to S4 | The login re-check no longer appears in Claude Code's log after two reloads |
+| **2.3.0** | Read-only list, live status, "needs you", status bar count, filter, open a session, cleanup of leftover files, keyboard and screen-reader support | Session count equals a count of the files; first list under 1.5 s on the data in 1.1 (0.73 s of it reading); account startup no slower than 2.2.2 |
 | **2.4.0** | Assignments as files, assign by menu and by drag, colors | A project dragged in one window starts its next session on the new account in another |
 | **2.5.0** | Session details: current activity, recent tools, subagent tree; optional notifications | The tree matches the subagent files of three real sessions |
 
@@ -199,12 +213,13 @@ Spikes:
 - **S1** Does the running status change while a permission prompt is open? Read the file during one.
 - **S2** Which window receives the URI when several are open?
 - **S3** Do the URI and the command open an existing session in the panel?
+- **S4** Does a session resume normally after its leftover files are removed?
 
 S1 is read-only and uses the owner's own running agents, on a day with many windows open. The same
 session records how many sessions run at once, how fast their files grow and how often the status
 changes, because the figures in 1.1 were taken with one session running.
 
-S2 and S3 need real VS Code windows, so they run only when the owner says so.
+S2 to S4 need real VS Code windows, so they run only when the owner says so.
 
 Each release ships its tests: reader tests on made-up session files (never copies of real ones), a
 stale-process test, a two-window lease test, the format migration, and a check that the main bundle does
