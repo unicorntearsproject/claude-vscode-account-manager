@@ -4,8 +4,11 @@ import * as vscode from "vscode";
 import type { SessionsDeps, SessionsFeature } from "../sessionsLoader";
 import { readFolderAccounts } from "../windowHints";
 import { cleanChoices, ColorKind, isHex } from "./color";
+import { claimMarker } from "../pollLease";
+import { findSessionFile, readDetails } from "./details";
 import { claimHandoff, handoffDir } from "./handoff";
-import { groupSessions, needsCount } from "./model";
+import { groupSessions, isLive, needsCount } from "./model";
+import { Notifier } from "./notifier";
 import { openHere, openInTerminal, openSession, windowFolders } from "./opener";
 import { SharedIndex } from "./sharedIndex";
 import { SessionEntry } from "./types";
@@ -27,12 +30,19 @@ class Sessions implements SessionsFeature {
   private readonly status: vscode.StatusBarItem;
   private readonly disposables: vscode.Disposable[] = [];
   private handoffs?: fs.FSWatcher;
+  private readonly notifier: Notifier;
 
   constructor(private readonly deps: SessionsDeps) {
     this.storeDir = path.join(deps.context.globalStorageUri.fsPath, "sessions");
     this.status = vscode.window.createStatusBarItem("claudeSessions", vscode.StatusBarAlignment.Right, 99);
     this.status.name = "Claude sessions that need you";
     this.status.command = "claudeVscodeAccountManager.sessionsView.focus";
+    this.notifier = new Notifier({
+      enabled: () => this.setting("notify", false),
+      focused: () => vscode.window.state.focused,
+      claim: (key) => claimMarker(path.join(this.storeDir, "notices"), key),
+      show: (session) => void this.notify(session),
+    });
     this.index = new SharedIndex({
       configDir: deps.configDir,
       storeDir: this.storeDir,
@@ -40,6 +50,7 @@ class Sessions implements SessionsFeature {
       log: deps.log,
       onChange: (sessions) => {
         this.sessions = sessions;
+        this.notifier.update(sessions);
         this.refresh();
       },
     });
@@ -54,6 +65,7 @@ class Sessions implements SessionsFeature {
 
   dispose(): void {
     this.index.dispose();
+    this.notifier.dispose();
     this.handoffs?.close();
     this.status.dispose();
     for (const d of this.disposables) d.dispose();
@@ -152,15 +164,14 @@ class Sessions implements SessionsFeature {
     if (!session) return;
     switch (m.type) {
       case "open":
-        await openSession({
-          sessionId: session.id,
-          cwd: session.cwd,
-          project: this.projectOf(session),
-          storeDir: this.storeDir,
-          newWindow: this.setting("openInNewWindow", true),
-          claudeCommand: this.claudeCommand(),
-        });
+        await this.open(session);
         break;
+      case "details": {
+        const file = findSessionFile(path.join(this.deps.configDir, "projects"), session.id);
+        const details = file ? await readDetails(file, isLive(session.state)) : { tools: [], agents: [], moreAgents: 0 };
+        void this.view?.webview.postMessage({ type: "details", id: session.id, details });
+        break;
+      }
       case "terminal":
         openInTerminal(session.id, session.cwd, this.claudeCommand());
         break;
@@ -168,6 +179,26 @@ class Sessions implements SessionsFeature {
         await vscode.env.clipboard.writeText(session.id);
         vscode.window.setStatusBarMessage("Session ID copied", 2000);
         break;
+    }
+  }
+
+  private open(session: SessionEntry): Promise<void> {
+    return openSession({
+      sessionId: session.id,
+      cwd: session.cwd,
+      project: this.projectOf(session),
+      storeDir: this.storeDir,
+      newWindow: this.setting("openInNewWindow", true),
+      claudeCommand: this.claudeCommand(),
+    });
+  }
+
+  private async notify(session: SessionEntry): Promise<void> {
+    const what = session.detail === "plan to approve" ? "has a plan for you to approve" : "asked you something";
+    const project = path.basename(this.projectOf(session));
+    const choice = await vscode.window.showInformationMessage(`"${session.title}" (${project}) ${what}.`, "Open");
+    if (choice === "Open") {
+      await this.open(session).catch((e) => this.deps.log(`Could not open the session: ${e}`));
     }
   }
 

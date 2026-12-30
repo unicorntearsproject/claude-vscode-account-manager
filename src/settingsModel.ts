@@ -82,6 +82,7 @@ export const SETTINGS_LAYOUT: SectionLayout[] = [
     settings: [
       { key: "sessions.enabled", label: "Show the Sessions view" },
       { key: "sessions.statusBar", label: "Count sessions that need you in the status bar", dependsOn: "sessions.enabled" },
+      { key: "sessions.notify", label: "Notify when a session needs you", dependsOn: "sessions.enabled" },
       { key: "sessions.openInNewWindow", label: "Open other projects in a new window", dependsOn: "sessions.enabled" },
       { key: "sessions.cleanLeftovers", label: "Clean up after ended sessions", dependsOn: "sessions.enabled" },
       { key: "sessions.fillRows", label: "Use picked colors as the background", dependsOn: "sessions.enabled" },

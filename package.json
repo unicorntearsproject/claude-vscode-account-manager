@@ -2,7 +2,7 @@
   "name": "claude-vscode-account-manager",
   "displayName": "Claude VSCode Account Manager",
   "description": "Seamlessly switch between Claude accounts and subscriptions in Claude Code, with real-time usage limit tracking.",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "publisher": "unicorntearsproject",
   "author": {
     "name": "unicorntearsproject & Claude"
@@ -401,6 +401,11 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "Show in the status bar how many sessions wait for an answer from you. Only certain cases count (a question or a plan to approve), not guesses."
+        },
+        "claudeVscodeAccountManager.sessions.notify": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Notify when a session asks you something or has a plan to approve. One window shows it, with a button to open the session."
         },
         "claudeVscodeAccountManager.sessions.openInNewWindow": {
           "type": "boolean",

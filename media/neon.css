@@ -137,6 +137,8 @@ body.neon #summary { font-family: var(--hud); font-size: 10px; }
 body.neon .stat.working { color: var(--cyan); }
 body.neon .is-working .dot { box-shadow: var(--glow-cyan); }
 body.neon .is-working .what { color: var(--cyan); }
+body.neon .detail { box-shadow: inset 1px 0 var(--violet); border-radius: 0; margin-left: var(--indent); }
+body.neon .detail.agent .title { color: var(--violet-soft); }
 body.neon .is-needs { background: rgba(255, 43, 214, 0.12); }
 body.neon .is-needs .dot { border-color: var(--magenta); background: var(--magenta); box-shadow: var(--glow-magenta); }
 body.neon .is-needs .what,

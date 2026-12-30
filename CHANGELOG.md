@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.5.0
+
+- **Session details**: a session's ≡ button (or the Right key) shows its subagents, with the ones they
+  started, and its last five tools. Commands show only their description or program name.
+- **Notifications** when a session asks you something or has a plan to approve, shown by one window
+  with a button to open the session. Off by default (`sessions.notify`).
+
 ## 2.4.0
 
 - **Give any project another account from the Sessions view**: drag it onto the account, or use its

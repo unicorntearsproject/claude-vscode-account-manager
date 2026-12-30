@@ -1,6 +1,6 @@
 # Sessions sidebar: plan
 
-Owner: unicorntearsproject · Status: 2.4.0 built, 2.5.0 next · Last updated: 2026-12-30
+Owner: unicorntearsproject · Status: 2.5.0 built, per-session study next · Last updated: 2026-12-30
 
 A sidebar view that lists every Claude Code session on the machine by account and project, shows which
 ones are working or need you, and moves projects between accounts. Why it lives in this extension:
@@ -120,7 +120,8 @@ SESSIONS                              [filter] [group: account ▾]
 - **Not known yet** holds projects not opened since assignments became readable across windows (2.5).
 - Projects are labeled with the folder's own name, plus its parent when two names collide.
 - Click a session to open it. Its menu opens it in a terminal, copies the ID or sets a color.
-- Subagents are hidden in the list and shown in the session's details.
+- Subagents are hidden in the list and shown in the session's details, from the `.meta.json` Claude Code
+  writes for each. A session can have hundreds, so only the 12 most recently active are read.
 
 ### 2.2 Load and memory limits
 
@@ -213,7 +214,7 @@ webview/sessions/ list, keyboard, drag and drop, details
 | **First**, done 2026-12-30 | Confirm 2.2.2 in real windows | Both windows reloaded once after their first start watch their own account and stopped re-checking. Two that were not reloaded still did, which 2.3.0 now offers to fix |
 | **2.3.0**, built | Read-only list, live status, "needs you", status bar count, filter, open a session, cleanup of leftover files, keyboard and screen-reader support | Session count equals a count of the files; first list under 1.5 s on the data in 1.1 (0.73 s of it reading); account startup no slower than 2.2.2 |
 | **2.4.0**, built | Assignments as files, assign by menu and by drag, colors | A project dragged in one window starts its next session on the new account in another |
-| **2.5.0** | Session details: current activity, recent tools, subagent tree; optional notifications | The tree matches the subagent files of three real sessions |
+| **2.5.0**, built | Session details: current activity, recent tools, subagent tree; optional notifications | The tree matches the subagent files of three real sessions |
 
 Spikes:
 
@@ -238,6 +239,11 @@ network, made-up sessions):
 2.4.0, same setup with two windows (2026-12-30): a project open in the first window was dragged onto
 another account in the second with real mouse input. With `autoReloadAfterSwitch` on, the first
 window reloaded by itself, and Claude Code watched the new account's folder from its start.
+
+2.5.0 (2026-12-30), on the owner's 72 sessions with subagents: every count equals the files on disk and
+all 44 nested subagents sit under the one that started them. Details of the largest (910
+subagents) take 45 ms, where reading all of its metadata took 574 ms; the median is 4 ms. The
+notification was seen in the isolated VS Code with a made-up session.
 
 S1 is open: no permission prompt came up while sampling. Until then, prompts are only guessed.
 

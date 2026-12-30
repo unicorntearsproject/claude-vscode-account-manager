@@ -72,6 +72,8 @@ button:focus-visible,
 .row[aria-level="2"] { padding-left: var(--indent); }
 .row[aria-level="3"] { padding-left: calc(var(--indent) * 2); }
 
+.row[aria-level="4"] { padding-left: calc(var(--indent) * 3); }
+
 .twist { flex: 0 0 auto; width: 10px; text-align: center; color: var(--muted); }
 .twist::before { content: "▸"; }
 [aria-expanded="true"] > .twist::before { content: "▾"; }
@@ -112,6 +114,14 @@ button:focus-visible,
 .row:hover .counts, .row:focus-within .counts { display: none; }
 .row[draggable="true"]:active { cursor: grabbing; }
 .drop { background: var(--hover); box-shadow: inset 2px 0 var(--accent); }
+
+/* Details: smaller, on a line that ties them to their session. */
+.detail { height: 18px; font-size: 11px; cursor: default; }
+.detail .title { padding-left: calc(var(--depth, 0) * var(--indent)); }
+.detail .dot { width: 5px; height: 5px; }
+.detail.tool .title, .detail.note .title { color: var(--muted); }
+.detail.note .dot { visibility: hidden; }
+.detail:hover .what, .detail:focus-within .what { display: inline; }
 
 /* Rows filled with a color the user picked: the row's text color is computed for it. */
 .filled { margin-bottom: 1px; }

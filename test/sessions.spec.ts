@@ -3,6 +3,8 @@ import * as os from "os";
 import * as path from "path";
 import { claimHandoff, leaveHandoff } from "../src/sessions/handoff";
 import { cleanChoices, contrast, MIN_CONTRAST, readableOn, textOn } from "../src/sessions/color";
+import { asTree, findSessionFile, MAX_AGENTS, readDetails, recentTools } from "../src/sessions/details";
+import { Notifier } from "../src/sessions/notifier";
 import { containingFolder, groupSessions, needsCount, projectLabels } from "../src/sessions/model";
 import { END_BYTES, MAX_CATCH_UP, readAppended, readEnds } from "../src/sessions/reader";
 import { cleanLeftovers, LEFTOVER_AGE_MS, ProcessCheck, readRunning } from "../src/sessions/running";
@@ -141,6 +143,76 @@ async function main(): Promise<void> {
   check("without accounts it is one list", groupSessions({ sessions, accounts, assignments, here: [], byAccount: false }).length === 1);
   check("a folder only contains real subfolders", containingFolder(["/w/app", "/w"], "/w/application") === "/w" && containingFolder(["/w/app"], "/w/application") === undefined);
   const labels = projectLabels(["/a/api", "/b/api", "/c/web"]);
+  section("details");
+  {
+    const tool = (id: string, name: string, input: object, extra = {}) =>
+      JSON.stringify({ type: "assistant", timestamp: new Date(now).toISOString(), message: { content: [{ type: "tool_use", id, name, input }] }, ...extra });
+    const result = (id: string, is_error = false) => JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, is_error }] } });
+    const recent = recentTools([
+      'cut off"}', tool("0", "Read", { file_path: "/a/old.ts" }), tool("1", "Read", { file_path: "/a/b.ts" }), result("1"),
+      tool("2", "Bash", { command: "curl -H 'token: SECRET' x" }), result("2", true), tool("x", "Read", {}, { isSidechain: true }),
+      tool("3", "Bash", { command: "TOKEN=SECRET run", description: "" }), tool("4", "WebFetch", { url: "https://me:SECRET@example.com/x?k=SECRET" }), tool("5", "mcp__easel__chart", {}),
+    ]);
+    check("the last tools come newest first", recent.map((t) => t.what).join("|") === "easel chart|Browse|Run a command|Run curl|Read b.ts");
+    check("with their outcome", recent[3].state === "failed" && recent[4].state === "ok" && recent[0].state === "running");
+    check("nothing secret from a command or address is shown", !JSON.stringify(recent).includes("SECRET"));
+    const detailRoot = fs.mkdtempSync(path.join(os.tmpdir(), "cvam-details-"));
+    const sessionFile = path.join(detailRoot, "p", `${sid(1)}.jsonl`);
+    const agentDir = path.join(detailRoot, "p", sid(1), "subagents");
+    fs.mkdirSync(agentDir, { recursive: true });
+    fs.writeFileSync(sessionFile, tool("1", "Read", {}) + "\n");
+    const agent = (id: string, minutes: number, meta?: object) => {
+      fs.writeFileSync(path.join(agentDir, `agent-${id}.jsonl`), "");
+      fs.utimesSync(path.join(agentDir, `agent-${id}.jsonl`), new Date(now - minutes * 60_000), new Date(now - minutes * 60_000));
+      if (meta) fs.writeFileSync(path.join(agentDir, `agent-${id}.meta.json`), JSON.stringify(meta));
+    };
+    check("a session without subagents has none", (await readDetails(findSessionFile(detailRoot, sid(1)) ?? "", true, now)).agents.length === 0);
+    agent("a1", 1, { description: "Audit", agentType: "Explore" });
+    agent("a2", 0, { description: "Look up", parentAgentId: "a1", finished: true });
+    agent("a3", 60, { description: "Silent" });
+    agent("a4", 2);
+    for (let i = 0; i < 20; i++) agent(`old${i}`, 1000 + i, { description: "Old", finished: true });
+    const seenDetails = await readDetails(sessionFile, true, now);
+    check("subagents follow the one that started them", seenDetails.agents.slice(0, 2).map((a) => `${a.name}:${a.depth}`).join() === "Audit:0,Look up:1");
+    check("only an unfinished, recently active one is running", seenDetails.agents.filter((a) => a.running).map((a) => a.id).join() === "a1,a4");
+    check("none runs once the session ended", (await readDetails(sessionFile, false, now)).agents.every((a) => !a.running));
+    check("old ones are only counted", seenDetails.agents.length === MAX_AGENTS && seenDetails.moreAgents === 24 - MAX_AGENTS);
+    const loop = { name: "", at: 0, running: false, depth: 0 };
+    check("agents naming each other as parent do not hang it", asTree([{ ...loop, id: "x", parent: "y" }, { ...loop, id: "y", parent: "x" }]).length === 2);
+    check("a session ID is never used as a path", findSessionFile(detailRoot, "../p/x") === undefined);
+    fs.rmSync(detailRoot, { recursive: true, force: true });
+  }
+
+  section("notifications");
+  const claimed = new Set<string>();
+  const shown: string[] = [];
+  let on = true;
+  const windowWith = (name: string, focused: boolean) =>
+    new Notifier({ enabled: () => on, focused: () => focused, claim: (k) => !claimed.has(k) && !!claimed.add(k), show: (x) => shown.push(`${name}:${x.id}`) });
+  const front = windowWith("front", true);
+  const back = windowWith("back", false);
+  const realTimeout = globalThis.setTimeout;
+  const later: Array<() => void> = [];
+  globalThis.setTimeout = ((fn: () => void) => later.push(fn)) as never;
+  const tell = (...list: SessionEntry[]) => [back, front].forEach((w) => w.update(list));
+  const asks = (n: number, at = n) => s(n, "/w", { state: "needs", at });
+  tell(asks(1));
+  check("what waits at start is not announced", shown.length === 0 && later.length === 0);
+  tell(asks(1), asks(2));
+  later.splice(0).forEach((fn) => fn());
+  check("a new question is announced once, in the window in use", shown.join() === `front:${sid(2)}`);
+  back.update([asks(3)]);
+  back.update([]);
+  later.splice(0).forEach((fn) => fn());
+  check("one answered right away is not announced later", shown.length === 1);
+  back.update([asks(4)]);
+  later.splice(0).forEach((fn) => fn());
+  check("without a window in use another one shows it", shown[1] === `back:${sid(4)}`);
+  on = false;
+  tell(asks(5));
+  check("turned off, nothing is shown", shown.length === 2 && later.length === 0);
+  globalThis.setTimeout = realTimeout;
+
   section("colors");
   const grid = ["00", "33", "66", "80", "99", "cc", "ff"];
   const all = grid.flatMap((r) => grid.flatMap((g) => grid.map((b) => `#${r}${g}${b}`)));

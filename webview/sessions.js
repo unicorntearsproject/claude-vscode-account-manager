@@ -11,6 +11,9 @@ const saved = vscode.getState() || {};
 /** Rows the user opened or closed; anything else follows the default. */
 const toggled = new Map(saved.toggled || []);
 const showAll = new Set();
+/** Details of sessions whose row is open, and the ones asked for since the last list. */
+const details = new Map();
+const asked = new Set();
 let liveOnly = saved.liveOnly === true;
 let state = { groups: [], loading: true, byAccount: true };
 let focusKey;
@@ -142,9 +145,11 @@ function sessionRow(session, level) {
   node.append(el("span", "dot"), el("span", "title", session.title));
   if (session.otherAccount) node.append(el("span", "other", "⇄"));
   node.append(el("span", "what", what));
+  node.setAttribute("aria-expanded", String(isOpen(`s:${session.id}`, false)));
   const post = (type) => () => vscode.postMessage({ type, id: session.id });
   node.append(
     actions([
+      ["≡", "Details", () => setOpen(`s:${session.id}`, !isOpen(`s:${session.id}`, false))],
       [">_", "Open in a terminal", post("terminal")],
       ["#", "Copy the session ID", post("copyId")],
       colorAction("session", session.id, session.title),
@@ -153,6 +158,32 @@ function sessionRow(session, level) {
   paint(node, node.querySelector(".title"), colorOf("session", session.id), state.fill);
   node.addEventListener("click", () => vscode.postMessage({ type: "open", id: session.id }));
   return node;
+}
+
+/** What a session did last and its subagents, below its row. */
+function detailRows(session, level) {
+  if (!asked.has(session.id)) {
+    asked.add(session.id);
+    vscode.postMessage({ type: "details", id: session.id });
+  }
+  const line = (key, className, name, what, depth = 0) => {
+    const node = row(level, `d:${session.id}:${key}`, `detail ${className}`, [name, what].filter(Boolean).join(", "));
+    node.title = name;
+    node.style.setProperty("--depth", String(depth));
+    node.append(el("span", "dot"), el("span", "title", name), el("span", "what", what));
+    return node;
+  };
+  const known = details.get(session.id);
+  if (!known) return [line("wait", "note", "Reading…", "")];
+  const rows = known.agents.map((a) =>
+    line(`a${a.id}`, a.running ? "agent is-working" : "agent", a.name, a.running ? a.type || "running" : ago(a.at), a.depth)
+  );
+  if (known.moreAgents) rows.push(line("more", "note", `${known.moreAgents} older subagents`, ""));
+  for (const [i, t] of known.tools.entries()) {
+    const running = t.state === "running" && isLive(session.state);
+    rows.push(line(`t${i}`, `tool ${running ? "is-working" : t.state === "failed" ? "is-failing" : ""}`, t.what, t.state === "failed" ? "failed" : ago(t.at)));
+  }
+  return rows.length ? rows : [line("none", "note", "Nothing recorded lately", "")];
 }
 
 function visibleGroups(filtering) {
@@ -214,6 +245,7 @@ function render() {
         const node = sessionRow(session, base + 2);
         dropTarget(node, group);
         rows.push(node);
+        if (isOpen(`s:${session.id}`, false)) rows.push(...detailRows(session, base + 3));
       }
       if (project.sessions.length > limit) {
         const more = row(base + 2, `m:${project.path}`, "more", `Show ${project.sessions.length - limit} more sessions`);
@@ -321,8 +353,11 @@ byId("live").addEventListener("click", () => {
 });
 byId("group").addEventListener("click", () => vscode.postMessage({ type: "groupBy", byAccount: !state.byAccount }));
 window.addEventListener("message", (e) => {
-  if (e.data?.type !== "state") return;
-  state = e.data;
+  if (e.data?.type === "details") details.set(e.data.id, e.data.details);
+  else if (e.data?.type === "state") {
+    state = e.data;
+    asked.clear(); // open details are read again
+  } else return;
   render();
 });
 setInterval(render, 60000); // "5m" goes stale

@@ -105,6 +105,7 @@ project uses. Click a session to open it. One from another project opens in that
 | Gray | Not running |
 
 - **⇄** marks a session that ran on another account than its project uses now.
+- **≡** (or Right) shows a session's details: its subagents and its last tools.
 - **Live** shows only running sessions. **Accounts** switches the grouping by account on and off.
 - **Give a project another account**: drag it onto the account, or use its **⇄** button. If the project
   is open in another window, that window offers a reload; running chats keep their account until then.
@@ -245,6 +246,7 @@ All settings start with `claudeVscodeAccountManager.`.
 | `usageHistory.retentionDays` | `90` | Days of usage history to keep |
 | `sessions.enabled` | `true` | Show the Sessions view; off means none of its code runs |
 | `sessions.statusBar` | `true` | Count the sessions that need you in the status bar |
+| `sessions.notify` | `false` | Notify, in one window, when a session asks you something or has a plan to approve |
 | `sessions.openInNewWindow` | `true` | Open a session of a project that is not open in a new window; off uses this window |
 | `sessions.cleanLeftovers` | `true` | Remove the status file and key of sessions whose process is gone, a day later; conversations are never touched |
 | `sessions.fillRows` | `false` | Use the colors you pick as the row's background; off colors its text |

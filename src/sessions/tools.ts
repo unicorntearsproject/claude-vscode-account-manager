@@ -69,3 +69,31 @@ export function mayAwaitApproval(mode: string | undefined, name: string): boolea
   if (!mode || NEVER_ASKS.has(mode)) return false; // unknown mode: do not guess
   return !(mode === "acceptEdits" && (kind === "edit" || kind === "write"));
 }
+
+const fileName = (v: unknown) => (typeof v === "string" ? v.split(/[\\/]/).pop() ?? "" : "");
+const plain = (v: unknown) => (typeof v === "string" ? v : "");
+
+/** A tool call in a few words. Commands show their description or program only: arguments can hold secrets. */
+export function toolSummary(name: string, input: Record<string, unknown>): string {
+  const of = (verb: string, what: string) => (what ? `${verb} ${what}` : verb);
+  switch (toolKind(name)) {
+    case "read":
+      return of("Read", fileName(input.file_path));
+    case "edit":
+      return of("Edit", fileName(input.file_path ?? input.notebook_path));
+    case "write":
+      return of("Write", fileName(input.file_path));
+    case "search":
+      return of("Search", plain(input.pattern ?? input.query));
+    case "shell":
+      return plain(input.description) || of("Run", /^[\w./-]+(?=\s|$)/.exec(plain(input.command).trim())?.[0] ?? "a command");
+    case "web":
+      return of("Browse", plain(input.query) || (/^https?:\/\/([^/?#@]+)(?=[/?#]|$)/.exec(plain(input.url))?.[1] ?? ""));
+    case "agent":
+      return of("Agent:", plain(input.description)).replace(/:$/, "");
+    case "mcp":
+      return name.split("__").slice(1).join(" ").replace(/_/g, " ");
+    default:
+      return name;
+  }
+}

@@ -55,3 +55,30 @@ export interface GroupView {
   hue?: number;
   projects: ProjectView[];
 }
+
+/** One tool call in a session's details. */
+export interface ToolView {
+  what: string;
+  at: number;
+  state: "running" | "ok" | "failed";
+}
+
+/** One subagent in a session's details. */
+export interface AgentView {
+  id: string;
+  parent?: string;
+  name: string;
+  type?: string;
+  /** Last activity (epoch ms). */
+  at: number;
+  running: boolean;
+  /** How deep it is below the session's own agents. */
+  depth: number;
+}
+
+export interface SessionDetails {
+  tools: ToolView[];
+  agents: AgentView[];
+  /** Older subagents that are not listed. */
+  moreAgents: number;
+}
