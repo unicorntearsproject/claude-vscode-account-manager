@@ -370,6 +370,8 @@ push and pull request, on Ubuntu and Windows.
 - **Install the `.vsix` from VS Code**, not by double-clicking it in Explorer: that may open
   Visual Studio's installer, which can't install VS Code extensions.
 
+Design notes, plans and decisions are indexed in [docs/README.md](docs/README.md).
+
 ### Publishing
 
 Releases are published by GitHub Actions ([`.github/workflows/publish.yml`](.github/workflows/publish.yml))
