@@ -257,12 +257,31 @@ each adapted file names its origin.
 Not scheduled. It depends on the feasibility study below (owner, 2026-12-29). Two uses: two accounts
 working on one project at once, and continuing a chat on another account when one reaches its limit.
 
-The window's account stays the default; a session can override it. **Idea:** each chat runs its own
+The window's account stays the default; a session can override it. **First idea, dropped (see the results):** each chat runs its own
 `claude` process, and Claude Code's `claudeProcessWrapper` setting starts a program of ours in its
 place. That program looks up the session's account, sets `CLAUDE_CONFIG_DIR` and starts the real
 `claude`. The setting is machine-scoped, so it goes in user settings, and only with consent.
 
-The study must answer, in a real window and only when the owner says so:
+**First results (2026-12-30)**, isolated VS Code, Claude Code 2.1.358, offline, made-up logins:
+
+- **F1** Partly. The wrapper gets `--resume=<id>` for an existing session and no ID at all for a new one.
+- **F5** No. With a missing wrapper program no chat starts anywhere ("Claude Code couldn't start"),
+  and the setting covers every window. Uninstalling this extension could cause exactly that.
+- The setting has other costs, read from Claude Code's code: with any wrapper set it drops the tools that
+  read terminals, cannot delete sessions, and starts chats in the "default" permission mode.
+- **A way without a wrapper works.** Claude Code reads `CLAUDE_CONFIG_DIR` each time it starts a chat.
+  Setting it to another account, opening the session, and setting it back gave two chats on two
+  accounts in one window; the next new chat used the window's account again.
+- **F2** Looks good so far: 0 extra login checks in the 75 s after the switch. Made-up logins may not
+  trigger everything real ones do.
+
+So the wrapper is dropped in favor of the short switch. Its known limits: a chat whose process restarts (a
+window reload, for example) comes back on the window's account unless this extension opens it again,
+and a chat started by hand in the same moment would get the other account.
+
+Still open are F2 with real logins, F3 and F4. They need two real accounts and the owner's go-ahead.
+
+The study's questions:
 
 - **F1** Does the wrapper receive the session ID when a chat is resumed, and what does it get for a new one?
 - **F2** Do two chats on two accounts in one window stay signed in, without the login re-check loop? The
@@ -273,9 +292,9 @@ The study must answer, in a real window and only when the owner says so:
 
 | Outcome | What we build |
 | --- | --- |
-| All pass | "Run this session as…" and "New session as…", after 2.4.0, off by default |
-| F1, F2 or F5 fails | "Continue in terminal as…" only: `claude --resume <id>` with that account's folder |
-| Only F3 fails | As "All pass", with the session's real account shown in our sidebar |
+| F2, F3 and F4 pass | "Run this session as…" and "New session as…" by the short switch, off by default |
+| F2 fails | "Continue in terminal as…" only: `claude --resume <id>` with that account's folder |
+| Only F3 fails | As above, with the session's real account shown in our sidebar |
 | F4 fails | "New session as…" only |
 
 ## 4. Risks
