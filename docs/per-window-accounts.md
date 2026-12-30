@@ -110,8 +110,12 @@ smuggle in a path). Removing a profile deletes its folder (a live refresh token)
 still runs on it, and at start the extension removes folders of removed accounts and old leftovers
 (temp files, logins moved aside).
 
-## Not tested against a real VS Code window yet
+## What was checked in real windows
 
-The unit tests cover linking, the merge and the switch logic. That Claude Code's chat panel picks the
-variable up in a live window follows from reading its code (it builds the `claude` environment from
-`process.env` at spawn), but should be confirmed in an actual window.
+On 2026-12-30, in the owner's windows: the chat panel runs on the window's account, and Claude Code
+watches that account's `.claude.json` from the second start of a folder on. On a folder's first start
+there is no record to read at load time, so Claude Code may watch the shared login until the next
+reload; the extension then offers that reload.
+
+`window-accounts/` also records folders on the shared login (`id: null`), so the Sessions view can
+tell them from folders it knows nothing about.

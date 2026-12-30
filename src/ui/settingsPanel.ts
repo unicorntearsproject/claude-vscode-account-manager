@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { getNonce } from "./nonce";
+import { onThemeChange, themeClass } from "./theme";
 import { checkSettingValue, SETTINGS_PREFIX, SettingSchema, settingsSections, storedValue } from "../settingsModel";
 
 /** What the settings page needs from the extension. */
@@ -48,6 +49,8 @@ export class SettingsPanel {
   ) {
     panel.iconPath = vscode.Uri.joinPath(extensionUri, "media", "icon.png");
     panel.webview.html = this.html(extensionUri);
+    const theme = onThemeChange(() => (panel.webview.html = this.html(extensionUri)));
+    panel.onDidDispose(() => theme.dispose());
     panel.onDidDispose(() => this.dispose(), undefined, this.disposables);
     panel.webview.onDidReceiveMessage((msg) => void this.onMessage(msg), undefined, this.disposables);
     // Changes made elsewhere (settings.json, VS Code's settings, the analytics page) show here too.
@@ -158,6 +161,7 @@ export class SettingsPanel {
     const nonce = getNonce();
     const script = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, "dist", "webview", "settings.js"));
     const style = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, "media", "settings.css"));
+    const neon = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, "media", "neon.css"));
     const csp = [
       "default-src 'none'",
       `style-src ${webview.cspSource}`,
@@ -171,9 +175,10 @@ export class SettingsPanel {
   <meta http-equiv="Content-Security-Policy" content="${csp}" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link href="${style}" rel="stylesheet" />
+  <link href="${neon}" rel="stylesheet" />
   <title>Account Manager settings</title>
 </head>
-<body>
+<body class="${themeClass()}">
   <header class="page-head">
     <div>
       <h1>Account Manager settings</h1>

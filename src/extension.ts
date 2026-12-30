@@ -26,7 +26,10 @@ import {
 } from "./cli";
 import { CredentialSync, CurrentAccountState } from "./credentialSync";
 import { hasUsableOAuthCreds, sameNonEmptyToken } from "./credentialValidation";
-import { CredentialsManager } from "./credentials";
+import { CredentialsManager, sharedConfigDir, sharedConfigFile } from "./credentials";
+import { SessionsLoader } from "./sessionsLoader";
+import { readJsonObject } from "./sharedConfig";
+import { themeClass, watchTheme } from "./ui/theme";
 import {
   BackupError,
   BackupSettings,
@@ -1492,6 +1495,32 @@ export function activate(context: vscode.ExtensionContext): void {
       }
     })
   );
+
+  // --- Sessions view (its code loads later, see sessionsLoader.ts) ---
+
+  const output = vscode.window.createOutputChannel("Claude Account Manager", { log: true });
+  let sharedLogin: { mtime: number; uuid?: string } | undefined;
+  const sharedLoginUuid = () => {
+    try {
+      const mtime = fs.statSync(sharedConfigFile()).mtimeMs;
+      if (sharedLogin?.mtime !== mtime) {
+        const account = readJsonObject(sharedConfigFile())?.oauthAccount as { accountUuid?: unknown } | undefined;
+        sharedLogin = { mtime, uuid: typeof account?.accountUuid === "string" ? account.accountUuid : undefined };
+      }
+      return sharedLogin?.uuid;
+    } catch {
+      return undefined; // not logged in
+    }
+  };
+  const sessions = new SessionsLoader({
+    context,
+    configDir: sharedConfigDir(),
+    accounts: () => store.list().map((p) => ({ id: p.id, label: p.label, uuid: p.authAccountUuid })),
+    sharedUuid: sharedLoginUuid,
+    themeClass,
+    log: (message) => output.info(message),
+  });
+  context.subscriptions.push(output, sessions, watchTheme());
 
   watchCredentialsFile();
   let extensionDisposed = false;

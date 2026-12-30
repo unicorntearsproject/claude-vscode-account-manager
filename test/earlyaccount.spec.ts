@@ -69,7 +69,7 @@ check("an empty window claims its promise at load", early(undefined) === account
 check("the claim is passed on once", takeEarlyClaim()?.id === ID && takeEarlyClaim() === undefined);
 
 writeWindowHint(storage, "file:///a", undefined);
-check("back on the shared login, the hint is gone", readWindowHint(storage, "file:///a") === undefined);
+check("back on the shared login, no account is set", readWindowHint(storage, "file:///a") === undefined);
 
 section("early account: the bundled extension");
 writeWindowHint(storage, "file:///a", { id: ID });

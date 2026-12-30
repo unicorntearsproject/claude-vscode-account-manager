@@ -22,6 +22,11 @@ const FLUSH_INTERVAL_MS = 5 * 60_000;
 /** Marks a host that ended for a reload rather than a close (see {@link isReload}). */
 const EXIT_MARKER = "window-exit";
 
+/** Whether Claude Code's code is loaded in this extension host (extensions share the module cache). */
+function claudeCodeLoaded(): boolean {
+  return Object.keys(require.cache).some((file) => /[\\/]anthropic\.claude-code-/i.test(file));
+}
+
 /**
  * Per-window accounts.
  *
@@ -91,7 +96,13 @@ export class WindowAccount implements vscode.Disposable {
       id = undefined; // the account was removed
     }
     if (id) {
+      // Not set at load (the folder's first start since accounts are recorded, see windowHints.ts)
+      // and Claude Code is here already: it watches the shared login until the next reload.
+      const tooLate = process.env.CLAUDE_CONFIG_DIR !== this.homeDir(id) && claudeCodeLoaded();
       this.apply(id);
+      if (tooLate) {
+        this.offerReload();
+      }
       if (claimed && this.hasWorkspace()) {
         void this.context.workspaceState.update(ASSIGNED_KEY, id); // survives later reloads
         this.writeHint(id);
@@ -105,6 +116,15 @@ export class WindowAccount implements vscode.Disposable {
       }
     }
     this.warnAboutOverride();
+  }
+
+  private offerReload(): void {
+    void vscode.window
+      .showInformationMessage(
+        "Reload this window once so Claude Code follows this folder's account from the start. This is needed only the first time.",
+        "Reload Window"
+      )
+      .then((choice) => choice === "Reload Window" && vscode.commands.executeCommand("workbench.action.reloadWindow"));
   }
 
   private apply(id: string): void {

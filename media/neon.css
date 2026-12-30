@@ -1,0 +1,152 @@
+/*
+ * The Account Manager's own look: neon on deep indigo-black. Loaded after every page's
+ * stylesheet and active only with body.neon (setting `neonTheme`). Pages are written against
+ * VS Code's theme variables, so most of the work is giving those variables new values here.
+ * Colors, radii and timings are the Unicorn Tears design system's tokens (tokens/*.css).
+ * High-contrast themes keep VS Code's colors.
+ */
+body.neon:not(.vscode-high-contrast):not(.vscode-high-contrast-light) {
+  color-scheme: dark;
+  --ink-900: #07060d;
+  --ink-800: #120c1f;
+  --ink-700: #1b1230;
+  --ink-600: #261a42;
+  --ink-500: #342357;
+  --magenta: #ff2bd6;
+  --magenta-soft: #ff5ce0;
+  --cyan: #19e3ff;
+  --violet: #9d4eff;
+  --violet-soft: #bd83ff;
+  --lime: #4dff5a;
+  --amber: #ffc24d;
+  --red: #ff4d6d;
+  --text: #ffeffb;
+  --text-muted: #c9bdda;
+  --tears: linear-gradient(120deg, var(--magenta), var(--violet) 50%, var(--cyan));
+  --glow-cyan: 0 0 10px rgba(25, 227, 255, 0.45), 0 0 2px rgba(25, 227, 255, 0.9);
+  --glow-magenta: 0 0 10px rgba(255, 43, 214, 0.45), 0 0 2px rgba(255, 43, 214, 0.9);
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --fast: 120ms;
+  --slow: 400ms;
+  --hud: "JetBrains Mono", var(--vscode-editor-font-family, ui-monospace), monospace;
+
+  --vscode-foreground: var(--text);
+  --vscode-descriptionForeground: var(--text-muted);
+  --vscode-disabledForeground: #9a8cb0;
+  --vscode-icon-foreground: var(--text-muted);
+  --vscode-focusBorder: var(--cyan);
+  --vscode-errorForeground: var(--red);
+  --vscode-sideBar-background: var(--ink-900);
+  --vscode-editor-background: var(--ink-900);
+  --vscode-editor-foreground: var(--text);
+  --vscode-editorWidget-background: var(--ink-800);
+  --vscode-editorHoverWidget-background: var(--ink-800);
+  --vscode-widget-border: var(--ink-500);
+  --vscode-widget-shadow: rgba(5, 2, 15, 0.65);
+  --vscode-panel-border: var(--ink-500);
+  --vscode-settings-headerForeground: var(--text);
+  --vscode-list-hoverBackground: rgba(157, 78, 255, 0.16);
+  --vscode-list-activeSelectionBackground: var(--ink-600);
+  --vscode-list-activeSelectionForeground: var(--text);
+  --vscode-toolbar-hoverBackground: rgba(25, 227, 255, 0.14);
+  --vscode-textLink-foreground: var(--cyan);
+  --vscode-textLink-activeForeground: #66efff;
+  --vscode-button-background: #b3008f;
+  --vscode-button-foreground: #ffffff;
+  --vscode-button-hoverBackground: #cc0aa5;
+  --vscode-button-border: var(--magenta);
+  --vscode-button-secondaryBackground: var(--ink-700);
+  --vscode-button-secondaryForeground: var(--text);
+  --vscode-button-secondaryHoverBackground: var(--ink-600);
+  --vscode-input-background: var(--ink-800);
+  --vscode-input-foreground: var(--text);
+  --vscode-input-border: var(--ink-500);
+  --vscode-input-placeholderForeground: #9a8cb0;
+  --vscode-dropdown-background: var(--ink-800);
+  --vscode-dropdown-foreground: var(--text);
+  --vscode-dropdown-border: var(--ink-500);
+  --vscode-menu-background: var(--ink-800);
+  --vscode-menu-foreground: var(--text);
+  --vscode-menu-border: var(--violet);
+  --vscode-menu-selectionBackground: var(--ink-600);
+  --vscode-menu-selectionForeground: var(--text);
+  --vscode-menu-separatorBackground: var(--ink-500);
+  --vscode-badge-background: var(--ink-600);
+  --vscode-badge-foreground: var(--text);
+  --vscode-progressBar-background: var(--cyan);
+  --vscode-checkbox-background: var(--ink-800);
+  --vscode-checkbox-border: var(--violet);
+  --vscode-charts-green: var(--lime);
+  --vscode-charts-yellow: var(--amber);
+  --vscode-charts-orange: #ff9a4d;
+  --vscode-charts-red: var(--red);
+  --vscode-charts-blue: var(--cyan);
+  --vscode-charts-purple: var(--violet-soft);
+
+  /* The pages derive these on :root, where the values above do not reach. */
+  --border: var(--ink-500);
+  --card-border: color-mix(in srgb, var(--violet) 45%, transparent);
+  --surface: var(--ink-900);
+  --hover: rgba(157, 78, 255, 0.16);
+  --accent: var(--cyan);
+  --muted: var(--text-muted);
+  --ok: var(--lime);
+  --warn: var(--amber);
+  --danger: var(--red);
+  --orange: #ff9a4d;
+  --track: rgba(157, 78, 255, 0.22);
+
+  color: var(--text);
+  background:
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.014) 0 1px, transparent 1px 3px),
+    radial-gradient(120% 60% at 50% 0, #1d0b36 0%, var(--ink-900) 70%) fixed,
+    var(--ink-900);
+}
+
+/* A strip of the signature gradient over every page. */
+body.neon:not(.vscode-high-contrast):not(.vscode-high-contrast-light)::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: 2px;
+  background: var(--tears);
+  box-shadow: var(--glow-magenta);
+  z-index: 10;
+  pointer-events: none;
+}
+
+/* Everything below uses variables that are only set above, so high contrast is unaffected. */
+body.neon .tb-btn,
+body.neon .chip,
+body.neon .segmented button { transition: box-shadow var(--fast) var(--ease), border-color var(--fast) var(--ease); }
+body.neon .tb-btn { border-color: var(--violet); }
+body.neon .tb-btn.primary { border-color: var(--magenta); }
+body.neon .tb-btn:hover,
+body.neon .chip:hover { border-color: var(--cyan); box-shadow: var(--glow-cyan); }
+body.neon .tb-btn.primary:hover { box-shadow: var(--glow-magenta); }
+body.neon .chip[aria-pressed="true"] { border-color: var(--cyan); color: var(--cyan); }
+body.neon input:focus { border-color: var(--cyan); box-shadow: var(--glow-cyan); outline: none; }
+body.neon h1 { font-family: var(--hud); letter-spacing: 0.04em; text-shadow: 0 0 12px rgba(255, 43, 214, 0.6); }
+
+/* Sessions */
+body.neon .group .name { font-family: var(--hud); font-size: 11px; letter-spacing: 0.06em; }
+body.neon .group.colored .name { color: hsl(var(--hue) 95% 72%); text-shadow: 0 0 8px hsl(var(--hue) 95% 60% / 0.55); }
+body.neon .group { border-bottom: 1px solid var(--ink-500); border-radius: 0; }
+body.neon .what,
+body.neon #summary { font-family: var(--hud); font-size: 10px; }
+body.neon .stat.working { color: var(--cyan); }
+body.neon .is-working .dot { box-shadow: var(--glow-cyan); }
+body.neon .is-working .what { color: var(--cyan); }
+body.neon .is-needs { background: rgba(255, 43, 214, 0.12); }
+body.neon .is-needs .dot { border-color: var(--magenta); background: var(--magenta); box-shadow: var(--glow-magenta); }
+body.neon .is-needs .what,
+body.neon #summary .needs,
+body.neon .count.needs { color: var(--magenta-soft); }
+
+/* Motion only for what is happening now, and only opacity and transform, which are cheap. */
+@media (prefers-reduced-motion: no-preference) {
+  body.neon.fx .is-working .dot { animation: neon-pulse 1.6s ease-in-out infinite; }
+  body.neon.fx .is-needs .dot { animation: neon-ping 1.2s var(--ease) infinite; }
+}
+@keyframes neon-pulse { 50% { opacity: 0.35; } }
+@keyframes neon-ping { 50% { transform: scale(1.5); } }

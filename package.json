@@ -2,7 +2,7 @@
   "name": "claude-vscode-account-manager",
   "displayName": "Claude VSCode Account Manager",
   "description": "Seamlessly switch between Claude accounts and subscriptions in Claude Code, with real-time usage limit tracking.",
-  "version": "2.2.2",
+  "version": "2.3.0",
   "publisher": "unicorntearsproject",
   "author": {
     "name": "unicorntearsproject & Claude"
@@ -75,6 +75,12 @@
           "id": "claudeVscodeAccountManager.accountsView",
           "name": "Accounts",
           "type": "webview"
+        },
+        {
+          "id": "claudeVscodeAccountManager.sessionsView",
+          "name": "Sessions",
+          "type": "webview",
+          "when": "config.claudeVscodeAccountManager.sessions.enabled"
         }
       ]
     },
@@ -385,6 +391,36 @@
           "default": 90,
           "minimum": 1,
           "markdownDescription": "How many days of collected usage history to keep."
+        },
+        "claudeVscodeAccountManager.sessions.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show the **Sessions** view: every Claude Code session on this computer by account and project, with what it is doing now. When off, none of its code runs."
+        },
+        "claudeVscodeAccountManager.sessions.statusBar": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show in the status bar how many sessions wait for an answer from you. Only certain cases count (a question or a plan to approve), not guesses."
+        },
+        "claudeVscodeAccountManager.sessions.openInNewWindow": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Open a session of a project that is not open in a new window. When off, this window opens that project's folder."
+        },
+        "claudeVscodeAccountManager.sessions.cleanLeftovers": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Claude Code leaves a small status file and key behind when a session's process dies. Remove those of processes that are certainly gone, a day later. Conversations are never touched."
+        },
+        "claudeVscodeAccountManager.neonTheme": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Use the extension's own neon look for its pages. When off, they follow your VS Code theme."
+        },
+        "claudeVscodeAccountManager.neonEffects": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Pulse the lights of running sessions in the neon theme. Your system's reduced-motion setting always wins."
         }
       }
     }

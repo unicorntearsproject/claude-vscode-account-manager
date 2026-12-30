@@ -26,6 +26,10 @@ check("activates with Claude Code's restored panel and views",
     .every((e) => pkg.activationEvents.includes(e)));
 check("bootstrap is the first import", read("src/extension.ts").startsWith('import "./bootstrap";'));
 
+const main = read("src/extension.ts") + read("src/sessionsLoader.ts");
+check("startup code imports only types from the sessions code",
+  !/^import (?!type )[^;]*from "\.\/sessions\//m.test(main) && read("esbuild.js").includes("src/sessions/index.ts"));
+
 section("versions");
 check("yarn is the package manager, with a lockfile and no npm lockfile", /^yarn@4\./.test(pkg.packageManager ?? "") && fs.existsSync(path.join(root, "yarn.lock")) && !fs.existsSync(path.join(root, "package-lock.json")));
 check("CHANGELOG has a section for the current version", new RegExp(`^## ${pkg.version.replace(/\./g, "\\.")}$`, "m").test(read("CHANGELOG.md")));
@@ -46,6 +50,9 @@ for (const k of Object.keys(props)) {
   if (/^sayHi/.test(short)) continue;
   check(`README settings table lists ${short}`, readme.includes("`" + short + "`"));
 }
+
+const notices = read("THIRD_PARTY_LICENSES.md");
+check("adapted code keeps its copyright notice", /Copyright \(c\) 2026 Dri-water/.test(notices) && /Permission is hereby granted/.test(notices));
 
 section("workflows");
 const ci = read(".github/workflows/ci.yml");

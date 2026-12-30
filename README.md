@@ -34,6 +34,8 @@ It adds real per-window accounts, safer token handling, and many fixes; see
 - **One account per window.** Run windows on different projects, each on its own account, at the
   same time. (VS Code opens a folder in only one window, so two windows on one project is not
   possible.)
+- **See every session.** The Sessions view lists all Claude Code sessions on this computer by
+  account and project, shows what each is doing, and tells you which ones need you.
 - **Private by design.** No telemetry. Network requests go only to Anthropic, and saved accounts
   stay in VS Code's encrypted SecretStorage.
 
@@ -86,6 +88,28 @@ VSCodium and other VS Code based editors. Requires VS Code 1.85 or newer on Wind
   accounts. With one account, the panel shows just its card.
 - **Status bar** with the active account and its usage, colored green, orange, or red.
 - **Notifications** when a used-up limit is available again, with a **Switch** button.
+
+### Sessions
+
+The **Sessions** view lists every Claude Code session on this computer, grouped by the account each
+project uses. Click a session to open it. One from another project opens in that project's window.
+
+| Light | Meaning |
+| --- | --- |
+| Pulsing, "asked you" or "plan to approve" | It waits for your answer. The status bar counts these |
+| "may need you" | A guess: a tool that can ask for permission has been silent for 30 seconds |
+| Lit, with an activity | Working |
+| "failures in a row" | Its last three or more tools failed |
+| "done" | Its turn finished in the last 30 minutes |
+| Green ring | Running and idle |
+| Gray | Not running |
+
+- **⇄** marks a session that ran on another account than its project uses now.
+- **Live** shows only running sessions. **Accounts** switches the grouping by account on and off.
+- Projects under **Not opened yet** have not been opened since folders' accounts are recorded.
+- Keyboard: arrow keys move, open and close; Enter opens; Right on a session reaches its buttons.
+- One window reads for all the others, and only the ends of each file, so it stays light with many
+  windows and very large sessions. Sessions are read, never changed.
 
 ### Account proposals
 
@@ -215,6 +239,12 @@ All settings start with `claudeVscodeAccountManager.`.
 | `usageHistory.enabled` | `false` | Collect usage history for analytics and the calendar |
 | `usageHistory.intervalSeconds` | `60` | Seconds between usage readings (minimum 60) |
 | `usageHistory.retentionDays` | `90` | Days of usage history to keep |
+| `sessions.enabled` | `true` | Show the Sessions view; off means none of its code runs |
+| `sessions.statusBar` | `true` | Count the sessions that need you in the status bar |
+| `sessions.openInNewWindow` | `true` | Open a session of a project that is not open in a new window; off uses this window |
+| `sessions.cleanLeftovers` | `true` | Remove the status file and key of sessions whose process is gone, a day later; conversations are never touched |
+| `neonTheme` | `true` | The extension's own neon look; off follows your VS Code theme. High-contrast themes always keep VS Code's colors |
+| `neonEffects` | `true` | Pulse the lights of running sessions; the system's reduced-motion setting always wins |
 | `credentialsPath` | `""` | Custom path to `.credentials.json` (empty means `~/.claude/.credentials.json`). On macOS its folder selects Claude Code's Keychain item. Not used by windows on their own account |
 | `claudeCommand` | `claude` | The Claude Code CLI command; use the full path if VS Code can't find it |
 | `browserCommand` | empty | Browser program for Claude sign-in (e.g. `librewolf`); empty uses the system default. Set it when the default browser fails to start from VS Code |
@@ -418,7 +448,11 @@ This is a fork of a fork, and most of what you see in the panel comes from the m
 3. This project: one account per window, the rename, and everything after. It is developed
    independently and is not affiliated with either project above.
 
-The original MIT copyright notice is kept in [LICENSE](LICENSE).
+The Sessions view adapts parts of
+[observe-agents-do-things](https://github.com/Dri-water/observe-agents-do-things) (MIT).
+
+The original MIT copyright notice is kept in [LICENSE](LICENSE), and other notices are in
+[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
 ## License
 

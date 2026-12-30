@@ -1,6 +1,7 @@
 import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
+import { fileURLToPath } from "url";
 import { readJsonObject, writeJsonAtomic } from "./sharedConfig";
 
 /**
@@ -30,16 +31,38 @@ export function readWindowHint(storageDir: string, workspace: string): WindowHin
   return { id: raw.id, exitedAt: typeof raw.exitedAt === "number" ? raw.exitedAt : undefined };
 }
 
-/** Records the workspace's account; undefined removes it (shared login). */
+/** Every recorded folder with its account; null is the shared login. Workspace files are left out. */
+export function readFolderAccounts(storageDir: string): Map<string, string | null> {
+  const result = new Map<string, string | null>();
+  const dir = path.join(storageDir, HINTS_DIR);
+  let names: string[];
+  try {
+    names = fs.readdirSync(dir).filter((n) => n.endsWith(".json"));
+  } catch {
+    return result;
+  }
+  for (const name of names) {
+    const raw = readJsonObject(path.join(dir, name));
+    if (raw?.version !== HINT_VERSION || typeof raw.workspace !== "string") continue;
+    if (typeof raw.id !== "string" && raw.id !== null) continue;
+    for (const uri of raw.workspace.split("\n")) {
+      if (!uri.startsWith("file://") || uri.endsWith(".code-workspace")) continue;
+      try {
+        result.set(fileURLToPath(uri), raw.id);
+      } catch {
+        /* not a path of this system */
+      }
+    }
+  }
+  return result;
+}
+
+/** Records the workspace's account; undefined is the shared login. */
 export function writeWindowHint(storageDir: string, workspace: string, hint: WindowHint | undefined): void {
   const file = hintPath(storageDir, workspace);
   try {
-    if (!hint) {
-      fs.rmSync(file, { force: true });
-      return;
-    }
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    writeJsonAtomic(file, { version: HINT_VERSION, workspace, ...hint });
+    writeJsonAtomic(file, { version: HINT_VERSION, workspace, ...(hint ?? { id: null }) });
   } catch {
     /* without it the account is applied at activation, as before 2.2.2 */
   }

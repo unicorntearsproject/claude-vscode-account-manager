@@ -77,6 +77,24 @@ export const SETTINGS_LAYOUT: SectionLayout[] = [
     ],
   },
   {
+    title: "Sessions",
+    description: "The list of Claude Code sessions on this computer. Session files are only read, never changed.",
+    settings: [
+      { key: "sessions.enabled", label: "Show the Sessions view" },
+      { key: "sessions.statusBar", label: "Count sessions that need you in the status bar", dependsOn: "sessions.enabled" },
+      { key: "sessions.openInNewWindow", label: "Open other projects in a new window", dependsOn: "sessions.enabled" },
+      { key: "sessions.cleanLeftovers", label: "Clean up after ended sessions", dependsOn: "sessions.enabled" },
+    ],
+  },
+  {
+    title: "Appearance",
+    description: "How the extension's own pages look. High-contrast themes always keep VS Code's colors.",
+    settings: [
+      { key: "neonTheme", label: "Neon theme" },
+      { key: "neonEffects", label: "Pulses for running sessions", dependsOn: "neonTheme" },
+    ],
+  },
+  {
     title: "Claude Code",
     description: "Where the extension finds the Claude Code CLI and the login it uses.",
     settings: [

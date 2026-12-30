@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { getNonce } from "./nonce";
+import { onThemeChange, themeClass } from "./theme";
 import { AccountStore } from "../accountStore";
 import { CARRY_MS } from "../historySeries";
 import { UsageHistory } from "../usageHistory";
@@ -52,6 +53,8 @@ export class AnalyticsPanel {
   ) {
     panel.iconPath = vscode.Uri.joinPath(extensionUri, "media", "icon.png");
     panel.webview.html = this.html(extensionUri);
+    const theme = onThemeChange(() => (panel.webview.html = this.html(extensionUri)));
+    panel.onDidDispose(() => theme.dispose());
     panel.onDidDispose(() => this.dispose(), undefined, this.disposables);
     panel.webview.onDidReceiveMessage((msg) => void this.onMessage(msg), undefined, this.disposables);
     vscode.workspace.onDidChangeConfiguration(
@@ -123,6 +126,7 @@ export class AnalyticsPanel {
     const nonce = getNonce();
     const script = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, "dist", "webview", "analytics.js"));
     const style = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, "media", "analytics.css"));
+    const neon = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, "media", "neon.css"));
     const csp = [
       "default-src 'none'",
       `style-src ${webview.cspSource}`,
@@ -136,9 +140,10 @@ export class AnalyticsPanel {
   <meta http-equiv="Content-Security-Policy" content="${csp}" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link href="${style}" rel="stylesheet" />
+  <link href="${neon}" rel="stylesheet" />
   <title>Usage analytics</title>
 </head>
-<body>
+<body class="${themeClass()}">
   <header class="page-head">
     <div>
       <h1>Usage analytics</h1>

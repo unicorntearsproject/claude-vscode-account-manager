@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import { getNonce } from "./nonce";
+import { onThemeChange, themeClass } from "./theme";
 import { AccountStore } from "../accountStore";
 import { hasUsableOAuthCreds } from "../credentialValidation";
 import { CARRY_MS } from "../historySeries";
@@ -59,6 +60,8 @@ export class AvailabilityPanel {
   ) {
     panel.iconPath = vscode.Uri.joinPath(extensionUri, "media", "icon.png");
     panel.webview.html = this.html(extensionUri);
+    const theme = onThemeChange(() => (panel.webview.html = this.html(extensionUri)));
+    panel.onDidDispose(() => theme.dispose());
     panel.onDidDispose(() => this.dispose(), undefined, this.disposables);
     panel.webview.onDidReceiveMessage((msg) => void this.onMessage(msg), undefined, this.disposables);
   }
@@ -137,6 +140,7 @@ export class AvailabilityPanel {
     const nonce = getNonce();
     const script = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, "dist", "webview", "availability.js"));
     const style = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, "media", "availability.css"));
+    const neon = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, "media", "neon.css"));
     const csp = [
       "default-src 'none'",
       `style-src ${webview.cspSource}`,
@@ -150,9 +154,10 @@ export class AvailabilityPanel {
   <meta http-equiv="Content-Security-Policy" content="${csp}" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link href="${style}" rel="stylesheet" />
+  <link href="${neon}" rel="stylesheet" />
   <title>Account availability</title>
 </head>
-<body>
+<body class="${themeClass()}">
   <header class="page-head">
     <div>
       <h1>Account availability</h1>

@@ -9,6 +9,7 @@ import { ListingSettings, normalizeListing } from "../listing";
 import { normalizeTags } from "../tags";
 import { requiresProfileReauthorization } from "../oauth";
 import { copyToClipboard } from "./clipboard";
+import { onThemeChange, themeClass } from "./theme";
 
 /** The Claude Code login of this window, when it is not one of the saved profiles. */
 interface CurrentSessionView {
@@ -177,6 +178,8 @@ export class AccountsViewProvider implements vscode.WebviewViewProvider {
       ],
     };
     webviewView.webview.html = this.getHtml(webviewView.webview);
+    const theme = onThemeChange(() => (webviewView.webview.html = this.getHtml(webviewView.webview)));
+    webviewView.onDidDispose(() => theme.dispose());
 
     webviewView.webview.onDidReceiveMessage(
       (msg: { type: string; id?: string; ids?: string[]; url?: string; settings?: unknown; text?: unknown; kind?: unknown; action?: unknown; excluded?: unknown; proposalId?: unknown }) => {
@@ -364,6 +367,7 @@ export class AccountsViewProvider implements vscode.WebviewViewProvider {
     const styleUri = webview.asWebviewUri(
       vscode.Uri.joinPath(this.extensionUri, "media", "panel.css")
     );
+    const neonUri = webview.asWebviewUri(vscode.Uri.joinPath(this.extensionUri, "media", "neon.css"));
     const iconUri = webview.asWebviewUri(
       vscode.Uri.joinPath(this.extensionUri, "media", "icon.png")
     );
@@ -382,9 +386,10 @@ export class AccountsViewProvider implements vscode.WebviewViewProvider {
   <meta http-equiv="Content-Security-Policy" content="${csp}" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link href="${styleUri}" rel="stylesheet" />
+  <link href="${neonUri}" rel="stylesheet" />
   <title>Claude VSCode Account Manager</title>
 </head>
-<body>
+<body class="${themeClass()}">
   <div id="filters" class="hidden">
     <label class="search">
       <span id="searchIcon"></span>

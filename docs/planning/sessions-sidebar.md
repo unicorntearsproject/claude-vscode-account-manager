@@ -1,6 +1,6 @@
 # Sessions sidebar: plan
 
-Owner: unicorntearsproject · Status: Accepted, not started · Last updated: 2026-12-29
+Owner: unicorntearsproject · Status: 2.3.0 built, 2.4.0 next · Last updated: 2026-12-30
 
 A sidebar view that lists every Claude Code session on the machine by account and project, shows which
 ones are working or need you, and moves projects between accounts. Why it lives in this extension:
@@ -49,7 +49,9 @@ and `procStart`. Values seen for `status`: `busy` and `idle`. This beats guessin
 
 - **Files outlive their process:** 58 of 59 were leftovers, 7 of them still `busy`. A file counts only
   when its process exists and, on Linux, its start time equals `procStart`.
-- Whether `status` has a value for "waiting for approval" is unknown (spike S1).
+- Whether `status` has a value for "waiting for approval" is still unknown (spike S1).
+- **Idle sessions often have old tool calls without a result** (seen on 2026-12-30 with 22 sessions
+  running). A pending call counts only while it belongs to the session's latest message.
 - The `.key` files beside them are secrets. We never open them.
 - Undocumented too, so without it the view falls back to the transcript.
 
@@ -203,8 +205,8 @@ webview/sessions/ list, keyboard, drag and drop, details
 
 | Release | Scope | Done when |
 | --- | --- | --- |
-| **First** | Confirm 2.2.2 in real windows; spikes S1 to S4 | The login re-check no longer appears in Claude Code's log after two reloads |
-| **2.3.0** | Read-only list, live status, "needs you", status bar count, filter, open a session, cleanup of leftover files, keyboard and screen-reader support | Session count equals a count of the files; first list under 1.5 s on the data in 1.1 (0.73 s of it reading); account startup no slower than 2.2.2 |
+| **First**, done 2026-12-30 | Confirm 2.2.2 in real windows | Both windows reloaded once after their first start watch their own account and stopped re-checking. Two that were not reloaded still did, which 2.3.0 now offers to fix |
+| **2.3.0**, built | Read-only list, live status, "needs you", status bar count, filter, open a session, cleanup of leftover files, keyboard and screen-reader support | Session count equals a count of the files; first list under 1.5 s on the data in 1.1 (0.73 s of it reading); account startup no slower than 2.2.2 |
 | **2.4.0** | Assignments as files, assign by menu and by drag, colors | A project dragged in one window starts its next session on the new account in another |
 | **2.5.0** | Session details: current activity, recent tools, subagent tree; optional notifications | The tree matches the subagent files of three real sessions |
 
@@ -219,7 +221,16 @@ S1 is read-only and uses the owner's own running agents, on a day with many wind
 session records how many sessions run at once, how fast their files grow and how often the status
 changes, because the figures in 1.1 were taken with one session running.
 
-S2 to S4 need real VS Code windows, so they run only when the owner says so.
+Answered on 2026-12-30 with the real Claude Code 2.1.358 in an isolated VS Code (own profile, no
+network, made-up sessions):
+
+- **S3** Yes: `claude-vscode.editor.open(<id>)` opens an existing session in the panel, in the same
+  window. **S2** no longer matters, because this command is used first.
+- **S4** Yes, for opening: the session had no running-session files at all and opened normally.
+- 2.3.0 measured on the owner's 195 sessions: all listed, first read 0.44 s, a rescan 9 ms, 20 MB of
+  memory. Its startup code loads in 9 to 12 ms (2.2.2: 12 to 17 ms).
+
+S1 is open: no permission prompt came up while sampling. Until then, prompts are only guessed.
 
 Each release ships its tests: reader tests on made-up session files (never copies of real ones), a
 stale-process test, a two-window lease test, the format migration, and a check that the main bundle does
@@ -270,5 +281,6 @@ The study must answer, in a real window and only when the owner says so:
 | Grouping | By account, with a toggle to a flat project list |
 | Project not open: new window or this one? | New window, with a setting |
 | Sidebar on by default? | Yes, below Accounts, with a setting to turn it off |
+| Look | Own neon theme from the owner's design system, on by default (owner, 2026-12-30) |
 | Observe Agents' buddies | Left out (owner, 2026-12-29) |
 | VS Code's Agents view | Not planned; its API is closed to Marketplace extensions |

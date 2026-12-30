@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.3.0
+
+- New **Sessions** view: every Claude Code session on this computer by account and project, with what
+  each one is doing now and which ones wait for an answer from you. Click one to open it, in this
+  window or in its project's own. It can be filtered, limited to running sessions, and used with the
+  keyboard alone.
+- The status bar shows how many sessions need you.
+- New neon look for all of the extension's pages. Turn off `neonTheme` to follow your VS Code theme,
+  or `neonEffects` for no motion.
+- Status files and keys that Claude Code leaves behind when a session's process dies are removed a
+  day later. `sessions.cleanLeftovers` turns this off.
+- A folder's first start on its own account now offers the one reload it needs, instead of
+  leaving Claude Code re-checking the login until you happen to reload.
+
 ## 2.2.2
 
 - Fixed Claude Code re-checking the login about once a minute in every open tab (each check also
