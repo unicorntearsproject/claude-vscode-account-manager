@@ -226,6 +226,32 @@ stale-process test, a two-window lease test, the format migration, and a check t
 not contain the sessions code. `THIRD_PARTY_LICENSES.md` arrives with the first adapted file, and
 each adapted file names its origin.
 
+### Tentative: an account per session
+
+Not scheduled. It depends on the feasibility study below (owner, 2026-12-29). Two uses: two accounts
+working on one project at once, and continuing a chat on another account when one reaches its limit.
+
+The window's account stays the default; a session can override it. **Idea:** each chat runs its own
+`claude` process, and Claude Code's `claudeProcessWrapper` setting starts a program of ours in its
+place. That program looks up the session's account, sets `CLAUDE_CONFIG_DIR` and starts the real
+`claude`. The setting is machine-scoped, so it goes in user settings, and only with consent.
+
+The study must answer, in a real window and only when the owner says so:
+
+- **F1** Does the wrapper receive the session ID when a chat is resumed, and what does it get for a new one?
+- **F2** Do two chats on two accounts in one window stay signed in, without the login re-check loop? The
+  panel watches one login per window, which caused the loop fixed in 2.2.2.
+- **F3** What do the panel's account and usage displays show for a chat on the other account?
+- **F4** Does a chat continue with its history after it is restarted on another account?
+- **F5** If the wrapper fails or its lookup finds nothing, does the chat still start on the window's account?
+
+| Outcome | What we build |
+| --- | --- |
+| All pass | "Run this session as…" and "New session as…", after 2.4.0, off by default |
+| F1, F2 or F5 fails | "Continue in terminal as…" only: `claude --resume <id>` with that account's folder |
+| Only F3 fails | As "All pass", with the session's real account shown in our sidebar |
+| F4 fails | "New session as…" only |
+
 ## 4. Risks
 
 | Risk | Mitigation |
